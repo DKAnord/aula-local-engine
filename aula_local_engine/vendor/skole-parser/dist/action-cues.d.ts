@@ -1,0 +1,14 @@
+export declare const OUTAGE_CHANGE_CUE_SOURCE: string;
+export declare const EXTRA_EXCURSION_CUE_SOURCE: string;
+export declare const ASSIGNMENT_HANDIN_CUE_SOURCE: string;
+export declare const PARENT_SIGNUP_CUE_SOURCE: string;
+export declare const MONTHLY_GENITIVE_BRING_SOURCE: string;
+export declare const KOMMENTER_DEADLINE_SOURCE: string;
+export declare const ROUTINE_HOMEWORK_RE: RegExp;
+export declare const HARD_DEADLINE_RE: RegExp;
+export declare const ACTION_CUE_RE: RegExp;
+export declare const ACTION_CUE_NON_BDAY_RE: RegExp;
+export declare const TOPIC_SPLIT_RE: RegExp;
+export declare const MENU_DOC_RE: RegExp;
+export declare const MENU_SHOP_ONLY_RE: RegExp;
+export declare const PHOTO_EVENT_CUE_RE: RegExp;

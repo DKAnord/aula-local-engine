@@ -1,0 +1,6 @@
+node_modules/
+/aula_local_engine/dist/
+*.onnx
+*.tgz
+.DS_Store
+coverage/

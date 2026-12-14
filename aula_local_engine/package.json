@@ -1,0 +1,24 @@
+{
+  "name": "aula-local-engine",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "description": "100% local Danish school & Aula analyzer for Home Assistant powered by skole-parser",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "onnxruntime-node": "^1.21.0",
+    "skole-parser": "file:./vendor/skole-parser",
+    "unpdf": "^0.12.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

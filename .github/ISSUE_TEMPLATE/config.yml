@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Parser misses (Meebook, EasyIQ, MinUddannelse, Aula)
+    url: https://github.com/DKAnord/aula-smart-ha/issues/new/choose
+    about: Report anonymized weekly-plan, timetable, PDF, or school-note parser misses in DKAnord/aula-smart-ha.
+  - name: Home Assistant integration & card feedback (Aula Smart)
+    url: https://github.com/DKAnord/aula-smart-ha/issues/new/choose
+    about: Report bugs, feature requests, or setup feedback for the HACS integration and Lovelace card.

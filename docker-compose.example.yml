@@ -1,0 +1,29 @@
+# Local-only Docker Compose setup for Home Assistant Container.
+# SECURITY: Never expose port 8787 to untrusted LAN or the internet (unauthenticated local API).
+#
+# Connecting from Home Assistant Container:
+# - Shared Docker Compose network (recommended): attach both services to the same `networks:`
+#   and set the Aula Smart engine URL to http://aula-local-engine:8787
+# - Host networking (`network_mode: host` on Home Assistant): keep the loopback port binding
+#   below (`127.0.0.1:8787:8787`) and set the engine URL to http://127.0.0.1:8787
+services:
+  aula-local-engine:
+    # Use -aarch64 on Raspberry Pi 4/5 / ARM64 hosts
+    image: ghcr.io/dkanord/aula-local-engine-amd64:latest
+    container_name: aula-local-engine
+    restart: unless-stopped
+    environment:
+      ENABLE_OCR: "true"
+      OCR_MAX_CONCURRENCY: "1"
+      LOG_LEVEL: "info"
+    # Only needed when Home Assistant runs with `network_mode: host` on this host:
+    ports:
+      - "127.0.0.1:8787:8787"
+    # Uncomment if Home Assistant runs on a shared Docker network instead of host mode:
+    # networks:
+    #   - homeassistant
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${PORT:-8787}/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

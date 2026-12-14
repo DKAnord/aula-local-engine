@@ -1,0 +1,85 @@
+name: Sync skole-parser release
+
+on:
+  schedule:
+    - cron: "15 4 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional skole-parser release tag (e.g. v0.3.4)"
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Check latest taskero-dk/skole-parser release
+        id: latest
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            if ! [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "ERROR: Invalid tag format '${INPUT_TAG}' (expected vX.Y.Z)" >&2
+              exit 1
+            fi
+            TAG="$INPUT_TAG"
+          else
+            TAG="$(curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" https://api.github.com/repos/taskero-dk/skole-parser/releases/latest | jq -r '.tag_name')"
+            if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "ERROR: Unexpected latest release tag '${TAG}'" >&2
+              exit 1
+            fi
+          fi
+          CURRENT="v$(jq -r '.version' aula_local_engine/vendor/skole-parser/package.json)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "changed=$([ "$TAG" != "$CURRENT" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Sync & test new skole-parser release
+        if: steps.latest.outputs.changed == 'true'
+        working-directory: aula_local_engine
+        env:
+          TAG: ${{ steps.latest.outputs.tag }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${TAG#v}"
+          TGZ_NAME="skole-parser-${VERSION}.tgz"
+          SHA_URL="https://github.com/taskero-dk/skole-parser/releases/download/${TAG}/${TGZ_NAME}.sha256"
+          SHA256=""
+          if RAW_SHA="$(curl -fsSL "$SHA_URL" 2>/dev/null)"; then
+            SHA256="$(printf '%s' "$RAW_SHA" | awk '{print $1}')"
+          fi
+          if ! [[ "$SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            RELEASE_JSON="$(curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/taskero-dk/skole-parser/releases/tags/${TAG}")"
+            SHA256="$(printf '%s' "$RELEASE_JSON" | jq -r --arg name "$TGZ_NAME" '(.assets[] | select(.name == $name) | .digest // empty) | sub("^sha256:"; "")' | head -n 1)"
+            if ! [[ "$SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+              SHA256="$(printf '%s' "$RELEASE_JSON" | jq -r '.body // ""' | grep -Eo '[0-9a-fA-F]{64}' | head -n 1 || true)"
+            fi
+          fi
+          if ! [[ "$SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "ERROR: Could not resolve valid SHA-256 for ${TGZ_NAME} in release ${TAG}" >&2
+            exit 1
+          fi
+          node scripts/sync-skole-parser.mjs --from-release "$TAG" --sha256 "$SHA256"
+          npm install --no-audit --no-fund
+          npm run check
+          npm run build
+      - name: Open Pull Request
+        if: steps.latest.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          branch: sync/skole-parser-${{ steps.latest.outputs.tag }}
+          commit-message: "chore: sync skole-parser ${{ steps.latest.outputs.tag }}"
+          title: "chore: sync skole-parser ${{ steps.latest.outputs.tag }}"
+          body: "Automated sync from [`taskero-dk/skole-parser`](https://github.com/taskero-dk/skole-parser/releases/tag/${{ steps.latest.outputs.tag }}). SHA-256 verified, all typecheck and contract tests passed."

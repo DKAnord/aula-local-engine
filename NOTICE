@@ -1,0 +1,11 @@
+Aula Local Engine (skole-parser)
+Copyright (c) 2026 DKAnord
+
+Licensed under the MIT License (see LICENSE).
+
+Third-party components & acknowledgements:
+- `skole-parser` (https://github.com/taskero-dk/skole-parser, MIT License) - Zero-dependency Danish school & parent-message parser.
+- `unpdf` (MIT License) - local PDF text extraction.
+- `onnxruntime-node` (MIT License) - optional local CPU inference for `skole-gate-da`.
+- `Maltehb/aelaectra-danish-electra-small-cased` (MIT License) - base architecture/vocab for optional `skole-gate-da`.
+- Tesseract OCR & `tesseract-ocr-dan` (Apache-2.0 License) - optional local Danish OCR.

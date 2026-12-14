@@ -1,0 +1,298 @@
+import { readFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createEngineServer } from "../src/server.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+describe("aula-local-engine HTTP server", () => {
+  const server = createEngineServer({
+    port: 0,
+    host: "127.0.0.1",
+    enableOcr: false,
+    enableOnnxGate: false,
+    ocrMaxConcurrency: 1,
+    modelsDir: join(HERE, "..", "models"),
+    logLevel: "error",
+  });
+  let baseUrl = "";
+  let port = 0;
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    const addr = server.address() as AddressInfo;
+    port = addr.port;
+    baseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      server.closeIdleConnections();
+    });
+  });
+
+  it("responds on GET /health with package.json version, parser version and capability flags", async () => {
+    const pkg = JSON.parse(
+      readFileSync(join(HERE, "..", "package.json"), "utf8"),
+    ) as { version: string };
+    const res = await fetch(`${baseUrl}/health`);
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as Record<string, unknown>;
+    expect(data.ok).toBe(true);
+    expect(data.engine).toBe("aula-local-engine");
+    expect(data.version).toBe(pkg.version);
+    expect(typeof data.parserVersion).toBe("string");
+  });
+
+  it("reconciles children, week plans, and posts via POST /v1/reconcile", async () => {
+    const res = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        isEveningWindow: false,
+        children: [
+          {
+            name: "Alma",
+            weekPlans: [
+              {
+                weekKey: "denne_uge",
+                isoWeek: "2026-W49",
+                text: "",
+                html: "<p>Husk madpakke og svømmetøj onsdag d. 2/12.</p>",
+              },
+            ],
+          },
+        ],
+        posts: [
+          {
+            id: "10",
+            kind: "post",
+            child: "Alma",
+            title: "Betaling",
+            text: "",
+            html: "<p>Indbetal 75 kr på MobilePay Box 1234AB senest fredag 4/12.</p>",
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      ok: boolean;
+      husk: Array<{ date: string | null }>;
+      parentTasks: Array<{ amountDkk?: number }>;
+      postSummaries: Array<{ id: string; relevant: boolean }>;
+    };
+    expect(data.ok).toBe(true);
+    expect(data.husk.some((a) => a.date === "2026-12-02")).toBe(true);
+    expect(data.parentTasks.some((a) => a.amountDkk === 75)).toBe(true);
+    expect(data.postSummaries[0]?.relevant).toBe(true);
+  });
+
+  it("rolls over activeDay on evening window even when children[] is empty", async () => {
+    const res = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        isEveningWindow: true,
+        children: [],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { ok: boolean; activeDay: string };
+    expect(data.ok).toBe(true);
+    expect(data.activeDay).toBe("2026-12-02");
+  });
+
+  it("parses plain text via POST /v1/parse/text, falls back from empty text to html, and survives out-of-range HTML entities", async () => {
+    const bad = await fetch(`${baseUrl}/v1/parse/text`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "mangler dato" }),
+    });
+    expect(bad.status).toBe(400);
+
+    const ok = await fetch(`${baseUrl}/v1/parse/text`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        child: "Alma",
+        text: "",
+        html: "<p>&#99999999; &#x110000; &#55296; Husk svømmetøj og håndklæde onsdag d. 2/12.</p>",
+      }),
+    });
+    expect(ok.status).toBe(200);
+    const data = (await ok.json()) as {
+      ok: boolean;
+      husk: Array<{ date: string | null }>;
+    };
+    expect(data.ok).toBe(true);
+    expect(data.husk.some((a) => a.date === "2026-12-02")).toBe(true);
+  });
+
+  it("rejects malformed JSON, non-object JSON, invalid calendar dates, bad base64, and unknown routes", async () => {
+    const malformed = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{not valid json",
+    });
+    expect(malformed.status).toBe(400);
+
+    for (const raw of ["null", "[]", '"str"', "123"]) {
+      const nonObj = await fetch(`${baseUrl}/v1/reconcile`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: raw,
+      });
+      expect(nonObj.status, `body=${raw}`).toBe(400);
+    }
+
+    for (const badDate of ["2026-99-99", "2026-02-30", "2025-02-29"]) {
+      const badDateRes = await fetch(`${baseUrl}/v1/reconcile`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ today: badDate, children: [] }),
+      });
+      expect(badDateRes.status, `date=${badDate}`).toBe(400);
+    }
+
+    const badB64 = await fetch(`${baseUrl}/v1/parse/document`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        filename: "bad.txt",
+        mimeType: "text/plain",
+        contentBase64: "!!!not-valid-base64!!!",
+      }),
+    });
+    expect(badB64.status).toBe(400);
+
+    const notFound = await fetch(`${baseUrl}/v1/does-not-exist`);
+    expect(notFound.status).toBe(404);
+  });
+
+  it("returns 413 with Connection: close for payloads exceeding 16 MB", async () => {
+    const oversized = Buffer.alloc(16 * 1024 * 1024 + 4096, 0x61);
+    const result = await new Promise<{
+      statusCode: number | undefined;
+      connection: string | undefined;
+      body: string;
+    }>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          hostname: "127.0.0.1",
+          port,
+          path: "/v1/parse/text",
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "content-length": oversized.length,
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () => {
+            resolve({
+              statusCode: res.statusCode,
+              connection: res.headers.connection,
+              body: Buffer.concat(chunks).toString("utf8"),
+            });
+          });
+        },
+      );
+      req.on("error", (err) => {
+        // If socket closes after 413 response while client still writes, ignore EPIPE/ECONNRESET
+        if (
+          "code" in err &&
+          (err.code === "EPIPE" || err.code === "ECONNRESET")
+        ) {
+          return;
+        }
+        reject(err);
+      });
+      req.end(oversized);
+    });
+    expect(result.statusCode).toBe(413);
+    expect(result.connection).toBe("close");
+    expect(JSON.parse(result.body)).toMatchObject({ ok: false });
+  });
+
+  it("extracts actions from plain-text base64 via POST /v1/parse/document", async () => {
+    const content = Buffer.from(
+      "Juleafslutning fredag d. 18/12 kl. 13:00-15:00. Husk nissehue!",
+      "utf8",
+    ).toString("base64");
+    const res = await fetch(`${baseUrl}/v1/parse/document`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        child: "Alma",
+        filename: "seddel.txt",
+        mimeType: "text/plain",
+        contentBase64: content,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      ok: boolean;
+      extraction: { method: string };
+      actions: Array<{ date: string | null }>;
+    };
+    expect(data.ok).toBe(true);
+    expect(data.extraction.method).toBe("plain_text");
+    expect(data.actions.some((a) => a.date === "2026-12-18")).toBe(true);
+  });
+
+  it("returns HTTP 400 for wrong field types and forbidden prototype keys", async () => {
+    const badTextType = await fetch(`${baseUrl}/v1/parse/text`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ today: "2026-12-01", text: 12345 }),
+    });
+    expect(badTextType.status).toBe(400);
+
+    const badDocMeta = await fetch(`${baseUrl}/v1/parse/document`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        filename: 99,
+        mimeType: ["text/plain"],
+        contentBase64: Buffer.from("Husk madpakke", "utf8").toString("base64"),
+      }),
+    });
+    expect(badDocMeta.status).toBe(400);
+
+    const badChildName = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        children: [{ name: "__proto__" }],
+      }),
+    });
+    expect(badChildName.status).toBe(400);
+
+    const badPostTitle = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        children: [{ name: "Alma" }],
+        posts: [{ id: "1", kind: "post", title: 42, text: "Hej" }],
+      }),
+    });
+    expect(badPostTitle.status).toBe(400);
+  });
+});

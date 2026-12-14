@@ -1,0 +1,12 @@
+{
+  "modelId": "skole-gate-da-v7",
+  "baseModel": "Maltehb/aelaectra-danish-electra-small-cased",
+  "version": 7,
+  "modelFile": "skole-gate-da-fp16.onnx",
+  "sha256": "3db5377f3caa9bf9ac68717efe2b14feb635b0a167ff8502be23057286cdc239",
+  "sizeBytes": 27777267,
+  "maxLength": 96,
+  "labels": ["stoej", "pakke", "opgave", "aendring"],
+  "noiseThreshold": 0.8,
+  "rescueThreshold": 0.99
+}

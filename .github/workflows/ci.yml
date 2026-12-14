@@ -1,0 +1,90 @@
+name: CI & Multi-Arch Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assert git tag matches config.yaml version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          CFG_VER="$(sed -nE "s/^version:[[:space:]]*['\"]?([^'\"#[:space:]]+)['\"]?.*$/\1/p" aula_local_engine/config.yaml | head -n 1)"
+          if [ -z "${CFG_VER}" ] || [ "${CFG_VER}" != "${TAG_VER}" ]; then
+            echo "ERROR: Tag '${GITHUB_REF_NAME}' (${TAG_VER}) does not match aula_local_engine/config.yaml version '${CFG_VER}'" >&2
+            exit 1
+          fi
+          echo "Verified tag ${GITHUB_REF_NAME} matches aula_local_engine/config.yaml version ${CFG_VER}"
+      - name: Check tracked files for private LAN IPs or local URLs
+        run: |
+          if git grep -En '192[.]168[.]|ntfy[.]sh'; then
+            echo "ERROR: Private LAN IP or local URL found in tracked files" >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install & verify
+        working-directory: aula_local_engine
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm run build
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+          - arch: aarch64
+            platform: linux/arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve HA Add-on image tags & version
+        id: tags
+        run: |
+          BASE="ghcr.io/dkanord/aula-local-engine-${{ matrix.arch }}"
+          TAGS="${BASE}:latest"
+          ENGINE_VERSION="$(sed -nE "s/^version:[[:space:]]*['\"]?([^'\"#[:space:]]+)['\"]?.*$/\1/p" aula_local_engine/config.yaml | head -n 1)"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+            TAGS="${TAGS}"$'\n'"${BASE}:${VER}"
+            ENGINE_VERSION="${VER}"
+          fi
+          echo "version=${ENGINE_VERSION}" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "${TAGS}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build & push HA Add-on image
+        uses: docker/build-push-action@v6
+        with:
+          context: aula_local_engine
+          platforms: ${{ matrix.platform }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          build-args: |
+            ENGINE_VERSION=${{ steps.tags.outputs.version }}
