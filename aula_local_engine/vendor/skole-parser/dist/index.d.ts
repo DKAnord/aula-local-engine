@@ -1,6 +1,7 @@
 export * from "./aula-schedule-utils.ts";
 export * from "./daily-driver.ts";
 export * from "./danish-date.ts";
+export * from "./danish-holidays.ts";
 export * from "./dedupe.ts";
 export * from "./followup-reconcile.ts";
 export { isCanteenMenuPriceNoise, isHardAnchoredOnnxAction, isInstitutionalBudgetOrGovernanceNoise, isUndatedOptionalVolunteerNoise, isUsablePhotoOcrText, } from "./governance-and-ocr-guards.ts";

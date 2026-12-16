@@ -1,3 +1,4 @@
+import { isDanishSchoolHoliday } from "./danish-holidays.js";
 import { areLessonSlotsDisjoint, parseLessonSlotMinutes, } from "./excursion-guards.js";
 import { actionMatchesChild, getIsoWeekForDate, isCancellationText, isCancelledTimetableLesson, isDayOffText, isExcursionText, } from "./skema-rules.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
@@ -20,8 +21,17 @@ function isLessonExcursion(l) {
         !BIO_CODE_RE.test(l.subject) &&
         isExcursionText(`${l.subject} ${l.note ?? ""}`));
 }
-/** Returns true when a timetable lesson should be suppressed due to theme week, day off, or overlapping excursion. */
+const EXPLICIT_CANCEL_MARKER_RE = wordWrap("aflyst\\w*|cancelled");
+function isLessonMarkedCancelledOnly(lesson) {
+    return (lesson.cancelled === true ||
+        lesson.isCancelled === true ||
+        EXPLICIT_CANCEL_MARKER_RE.test(lesson.subject));
+}
+/** Returns true when a timetable lesson should be suppressed due to holiday, theme week, day off, or overlapping excursion. */
 export function isDateSuppressedForLesson(lesson, lessons, existingActions, options) {
+    if (isDanishSchoolHoliday(lesson.date)) {
+        return true;
+    }
     const lessonIsoWeek = getIsoWeekForDate(lesson.date);
     if (lessonIsoWeek &&
         options?.themeWeeks?.some((tw) => tw.isoWeek === lessonIsoWeek &&
@@ -33,7 +43,7 @@ export function isDateSuppressedForLesson(lesson, lessons, existingActions, opti
     }
     if (lessons.some((l) => l.date === lesson.date &&
         actionMatchesChild(l.child, lesson.child) &&
-        !isCancelledTimetableLesson(l) &&
+        !isLessonMarkedCancelledOnly(l) &&
         isDayOffText(l.subject))) {
         return true;
     }
