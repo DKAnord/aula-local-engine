@@ -8,6 +8,7 @@ import { joinSoftProseLineWraps } from "./pdf-layout-normalize.js";
 import { extractAmountDkk, extractDanishPhone, extractMobilePayBox, extractUrl, } from "./post-layer.js";
 import { isBioExcursionText } from "./skema-rules.js";
 import { buildSpecialBringDayTitle } from "./standing-rule-guard.js";
+import { buildThemeDayTitle } from "./themeday-and-prep-rules.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 const PLAN_HEADER_WORD_RE = ubRegExp(String.raw `\p{L}*(?:plan|program|kalender|datoer|oversigt)${UB_END}`, "i");
 const HINT_SKIP_RE = ubRegExp(`^(?:ugebrev|ugeplan|menuplan|nyhedsbrev|info|information|besked)${UB_END}|${UB_START}(?:årshjul|årsplan)${UB_END}`, "i");
@@ -257,7 +258,7 @@ export function buildTitleFromSegment(segment, type, subjectHint) {
     const swapPackItem = extractSubjectSwapPackingItem(segment);
     if (swapPackItem)
         return truncateActionTitle(`Husk ${swapPackItem} (fag byttet rundt)`, 60);
-    const specialDayTitle = buildSpecialBringDayTitle(segment);
+    const specialDayTitle = buildSpecialBringDayTitle(segment) ?? buildThemeDayTitle(segment, type);
     if (specialDayTitle)
         return truncateActionTitle(specialDayTitle, 60);
     const hintFallback = strippedHandover !== segment && usableLines.length === 0

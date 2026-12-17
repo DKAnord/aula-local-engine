@@ -1,5 +1,6 @@
 import { parseIsoParts } from "./danish-date.js";
 import { isRoutineHomeworkExcursionLine, stripQuotedTitles, } from "./excursion-guards.js";
+import { SOFT_CLOTHING_PREP_RE } from "./themeday-and-prep-rules.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 export const THEME_WEEK_RE = wordWrap("fordybelses-?uger?n?|tema-?uger?n?|emne-?uger?n?|projekt-?uger?n?");
 const NEGATED_THEME_WEEK_RE = wordWrap("(?:ingen|ikke)\\s+(?:fordybelses-?uger?n?|tema-?uger?n?|emne-?uger?n?|projekt-?uger?n?)");
@@ -110,10 +111,11 @@ export function classifyAudienceStream(action) {
 export function resolveActionCompletionKind(action) {
     const text = `${action.title} ${action.quote}`;
     const cancelledOrNegated = isCancellationText(text) || INGEN_IDRAET_RE.test(text);
+    const hasPackingCue = PHYSICAL_PACKING_RE.test(text) || SOFT_CLOTHING_PREP_RE.test(text);
     const isSvarfristBagPacking = action.type === "svarfrist" &&
         !cancelledOrNegated &&
         !PARENT_ADMIN_CUE_RE.test(text) &&
-        PHYSICAL_PACKING_RE.test(text);
+        hasPackingCue;
     if (action.type === "betaling" ||
         action.type === "foedselsdag" ||
         action.rsvpPhone !== null ||
@@ -126,7 +128,7 @@ export function resolveActionCompletionKind(action) {
     }
     if (action.type !== "aendring" &&
         !cancelledOrNegated &&
-        (PHYSICAL_PACKING_RE.test(text) || action.source === "timetable")) {
+        (hasPackingCue || action.source === "timetable")) {
         return "pakket";
     }
     return "set";

@@ -5,6 +5,7 @@ import { isNoiseSegment } from "./noise-filters.js";
 import { COZY_NOISE_RE, isConversationalNoNewsIntro, isPastRecapNoise, isUndatedCozyAnticipationNoise, PAST_LOOKBACK_RE, } from "./noise-recap-guards.js";
 import { normalizeSalutationKerning } from "./ocr-danish-repair.js";
 import { isPureProseTimingSentence } from "./ocr-place-time.js";
+import { isSoftClothingPrepContinuation } from "./themeday-and-prep-rules.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 export { withTruncatedDeadlineHint } from "./flyer-helpers.js";
 export { stripAulaCommentHeaders } from "./governance-and-ocr-guards.js";
@@ -212,6 +213,7 @@ export function mergeBlockContinuations(blocks, includeBirthdaySignOff = false) 
             !isNoiseSegment(prev ?? "");
         if (prev &&
             (isBringContinuation(seg, prev) ||
+                isSoftClothingPrepContinuation(seg, prev) ||
                 isDeadlineContinuation(seg, prev) ||
                 isProseTimingCont ||
                 isBdaySignOff)) {
