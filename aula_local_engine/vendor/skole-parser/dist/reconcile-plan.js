@@ -13,7 +13,7 @@ function extractIsoDatePrefix(raw) {
 function collectPlanSignals(params) {
     const sink = {
         themeWeeks: [],
-        offDates: [],
+        offDates: [...(params.calendarOffDates ?? [])],
         excursionDates: [],
         cancelledRules: [],
     };
@@ -147,8 +147,14 @@ export function reconcileFamilyAulaPlan(params) {
     const actionSourceMap = params.actionSourceMap ?? {};
     const actionProducedBy = params.actionProducedBy ?? {};
     const { sink, docsByChildWeek } = collectPlanSignals(params);
+    const allOffDates = [
+        ...sink.offDates,
+        ...params.calendarLessons
+            .filter((l) => isDayOffText(l.subject))
+            .map((l) => ({ ...(l.child ? { child: l.child } : {}), date: l.date })),
+    ];
     const suppressedGearKeys = new Set();
-    const filteredExtracted = suppressLowerPriorityUgeGear(params.extractedActions, actionSourceMap, params.todayIso);
+    const filteredExtracted = suppressLowerPriorityUgeGear(params.extractedActions, actionSourceMap, params.todayIso, allOffDates);
     const silentPeAlerts = buildSilentPeAlerts({
         todayIso: params.todayIso,
         calendarLessons: params.calendarLessons,
@@ -168,15 +174,7 @@ export function reconcileFamilyAulaPlan(params) {
         return !sink.themeWeeks.some((tw) => tw.isoWeek === isoWeek && actionMatchesChild(tw.child, lesson.child));
     });
     const sharedFallbackOpts = {
-        offDates: [
-            ...sink.offDates,
-            ...params.calendarLessons
-                .filter((l) => isDayOffText(l.subject))
-                .map((l) => ({
-                ...(l.child ? { child: l.child } : {}),
-                date: l.date,
-            })),
-        ],
+        offDates: allOffDates,
         excursionDates: [
             ...sink.excursionDates,
             ...activeFixedLessons

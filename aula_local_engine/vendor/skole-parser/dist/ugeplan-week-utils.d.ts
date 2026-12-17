@@ -21,3 +21,14 @@ export declare function hasSubstantiveDailyContent(docs: Array<{
     plainText: string;
     sections: UgeplanSectionInput[];
 }>): boolean;
+export declare const LEADING_HEADING_DATE_RE: RegExp;
+/** Resolves single dates, date ranges, weekday lists, or week spans from a Danish day-off sentence. */
+export declare function resolveDayOffDatesForSegment(params: {
+    seg: string;
+    anchorToday: string;
+    weekStartIso: string;
+    baseIsoWeek: string;
+    targetWeek: string;
+    allowNextShift: boolean;
+    activeDay: string | null;
+}): string[];

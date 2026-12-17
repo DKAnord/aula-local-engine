@@ -9,7 +9,7 @@ import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 export { withTruncatedDeadlineHint } from "./flyer-helpers.js";
 export { stripAulaCommentHeaders } from "./governance-and-ocr-guards.js";
 const DEADLINE_CONT_START_RE = ubRegExp(String.raw `^(?:indbetales|betales|deadline|sidste\s+frist|frist|afleveres|bookes)${UB_END}`, "i");
-const DEADLINE_CONT_TOPIC_RE = wordWrap("månedsopgave|opgave|tilmelding|seddel|skema|samtaleark|skole-?hjem|samtale|klassekasse|klassegave|betaling|lejrskole|mobilepay|kr\\.?");
+const DEADLINE_CONT_TOPIC_RE = wordWrap("\\p{L}*opgave\\w*|tilmelding|seddel|skema|samtaleark|skole-?hjem|samtale|klassekasse|klassegave|betaling|lejrskole|mobilepay|kr\\.?");
 const BRING_CONT_BLOCK_RE = ubRegExp(String.raw `${UB_START}(?:klassekasse|betal\w*|indbetal\w*|mobilepay|s\.?\s*u\.?|senest|tilmelding|svar\s+udbedes)${UB_END}|\d+\s*(?:kr\.?|,-|dkk)`, "i");
 export function isBringContinuation(segment, prevSegment) {
     if (/^(?:medbring|tag)\s+ikke(?![\p{L}\d_])/iu.test(segment)) {
@@ -148,7 +148,7 @@ const NON_BDAY_SCHOOL_TOPIC_RE = wordWrap([
     "mobilepay",
     "skole-?hjem",
     "ferie-?registrering",
-    "månedsopgave\\w*",
+    "månede?sopgave\\w*",
     "salatbar\\w*",
     "kantine\\w*",
     "skolebod\\w*",

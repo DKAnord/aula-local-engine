@@ -1,9 +1,10 @@
-import { addDaysIso, extractExplicitDates, parseDanishDate, } from "./danish-date.js";
+import { extractExplicitDates, parseDanishDate } from "./danish-date.js";
+import { isDanishSchoolHoliday } from "./danish-holidays.js";
 import { isRoutineHomeworkExcursionLine, stripQuotedTitles, } from "./excursion-guards.js";
 import { splitSentencesPreservingDanish } from "./flyer-helpers.js";
 import { actionMatchesChild, getIsoWeekForDate, isCancellationText, isDayOffText, isExcursionText, isThemeWeekText, PE_UGEPLAN_PRESENCE_RE, } from "./skema-rules.js";
 import { hasCompoundTurExcursion } from "./standing-rule-guard.js";
-import { DAY_HEADER_LINE_RE, GENERELT_HEADING_RE, getMondayOfIsoWeekUtc, hasSubstantiveDailyContent, partitionUgeplanSections, resolveScopedIsoWeek, } from "./ugeplan-week-utils.js";
+import { DAY_HEADER_LINE_RE, GENERELT_HEADING_RE, getMondayOfIsoWeekUtc, hasSubstantiveDailyContent, LEADING_HEADING_DATE_RE, partitionUgeplanSections, resolveDayOffDatesForSegment, resolveScopedIsoWeek, } from "./ugeplan-week-utils.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 export { GENERELT_HEADING_RE, getMondayOfIsoWeekUtc, hasSubstantiveDailyContent, partitionUgeplanSections, resolveScopedIsoWeek, };
 const GEAR_TOPIC_RES = [
@@ -46,12 +47,15 @@ export function collectSkemaTextSignals(params, sink) {
                 sink.excursionDates.push({ ...childOpt, date: segDate });
             }
             if (isDayOffText(seg)) {
-                const mon = getMondayOfIsoWeekUtc(targetWeek);
-                const dates = segDate
-                    ? [segDate]
-                    : mon
-                        ? [0, 1, 2, 3, 4].map((d) => addDaysIso(mon, d))
-                        : [];
+                const dates = resolveDayOffDatesForSegment({
+                    seg,
+                    anchorToday: params.anchorToday,
+                    weekStartIso: params.weekStartIso,
+                    baseIsoWeek: params.baseIsoWeek,
+                    targetWeek,
+                    allowNextShift: params.allowNextShift,
+                    activeDay,
+                });
                 for (const date of dates)
                     sink.offDates.push({ ...childOpt, date });
             }
@@ -88,9 +92,13 @@ export function collectDocSignalsIntoSink(docs, fallbackAnchor, sink) {
             }, sink);
         }
         for (const sec of dailySections) {
-            const headDate = extractExplicitDates(sec.heading, monday)[0];
+            const headDates = extractExplicitDates(sec.heading, monday);
+            const headDate = headDates.length === 1 ? headDates[0] : undefined;
+            const headRest = headDate
+                ? sec.heading.trim().replace(LEADING_HEADING_DATE_RE, "").trim()
+                : "";
             const text = headDate
-                ? `${headDate}\n${sec.body}`
+                ? [headDate, headRest, sec.body].filter(Boolean).join("\n")
                 : `${sec.heading}\n${sec.body}`;
             collectSkemaTextSignals({
                 text,
@@ -104,8 +112,8 @@ export function collectDocSignalsIntoSink(docs, fallbackAnchor, sink) {
     }
     return byChildWeek;
 }
-/** Drops lower-priority ugeplan gear reminders contradicted by higher-priority cancellations. */
-export function suppressLowerPriorityUgeGear(actions, actionSourceMap, todayIso) {
+/** Drops lower-priority ugeplan gear reminders contradicted by higher-priority cancellations, holidays, or days off. */
+export function suppressLowerPriorityUgeGear(actions, actionSourceMap, todayIso, offDates) {
     const todayWeek = getIsoWeekForDate(todayIso) ?? "";
     const highCancels = actions.filter((a) => {
         const src = actionSourceMap[a.id] ?? "";
@@ -124,6 +132,11 @@ export function suppressLowerPriorityUgeGear(actions, actionSourceMap, todayIso)
         const gearRe = GEAR_TOPIC_RES.find((re) => re.test(`${a.title} ${a.quote}`));
         if (!gearRe)
             return true;
+        if (isDanishSchoolHoliday(a.date))
+            return false;
+        if (offDates?.some((o) => o.date === a.date && actionMatchesChild(o.child, a.child))) {
+            return false;
+        }
         const aWeek = getIsoWeekForDate(a.date) ?? "";
         return !highCancels.some((c) => {
             if (!actionMatchesChild(c.child, a.child))
@@ -140,7 +153,8 @@ export function suppressLowerPriorityUgeGear(actions, actionSourceMap, todayIso)
 /** Returns true when a fixed-schedule PE day should NOT emit a silent cancellation alert. */
 export function shouldSkipSilentPeDate(params) {
     const { child, date, isoWeek, filteredExtracted, sink } = params;
-    return (sink.offDates.some((o) => o.date === date && actionMatchesChild(o.child, child)) ||
+    return (isDanishSchoolHoliday(date) ||
+        sink.offDates.some((o) => o.date === date && actionMatchesChild(o.child, child)) ||
         sink.excursionDates.some((e) => e.date === date && actionMatchesChild(e.child, child)) ||
         filteredExtracted.some((a) => actionMatchesChild(a.child, child) &&
             ((a.date === date &&

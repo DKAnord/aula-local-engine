@@ -1,5 +1,6 @@
-import { addDaysIso, diffDaysIso, extractExplicitDates, } from "./danish-date.js";
-import { getIsoWeekForDate } from "./skema-rules.js";
+import { addDaysIso, diffDaysIso, extractExplicitDates, parseDanishDate, } from "./danish-date.js";
+import { expandIsoDateRange } from "./danish-holidays.js";
+import { getIsoWeekForDate, isDayOffText } from "./skema-rules.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 export const GENERELT_HEADING_RE = ubRegExp(String.raw `^(?:\d{4}-\d{2}-\d{2}(?:\s+kl\.?\s*\d{1,2}[:.]\d{2}(?:\s*[-–]\s*\d{1,2}[:.]\d{2})?)?\s*·\s*)?generelt\s+om\s+ugen${UB_END}`, "i");
 export const DAY_HEADER_LINE_RE = /^(?:(mandag|tirsdag|onsdag|torsdag|fredag)\s*(?:d\.?\s*\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?\.?)?|(\d{4}-\d{2}-\d{2}))(?:\s+kl\.?\s*\d{1,2}[:.]\d{2}(?:\s*[-–]\s*\d{1,2}[:.]\d{2})?)?(?:\s*[·:-]\s*(.*))?$/i;
@@ -150,4 +151,71 @@ export function hasSubstantiveDailyContent(docs) {
     }
     return ((dayKeys.size >= 2 && contentChars >= 45) ||
         (proseWeekdays.size >= 3 && contentChars >= 60));
+}
+const DATE_ATOM = String.raw `(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?|\d{1,2}\.?\s+(?:januar|jan|februar|feb|marts|mar|april|apr|maj|juni|jun|juli|jul|august|aug|september|sept|sep|oktober|okt|november|nov|december|dec)\.?(?:\s+\d{4})?)`;
+const DAY_OFF_DATE_RANGE_RE = new RegExp(String.raw `(?:(?:man|tirs|ons|tors|fre|lør|søn)dag\s+)?(?:d\.?\s*)?(${DATE_ATOM})\s*(?:[-–—]|til(?:\s+og\s+med)?|t\.?o\.?m\.?)\s*(?:(?:man|tirs|ons|tors|fre|lør|søn)dag\s+)?(?:d\.?\s*)?(${DATE_ATOM})`, "giu");
+const DAY_OFF_CLAUSE_SPLIT_RE = ubRegExp(String.raw `(?:;\s*|,\s*(?:men|derefter|herefter|mens|og\s+så)${UB_END})`, "i");
+const DAY_OFF_WEEKDAY_RE = wordWrap("mandag|tirsdag|onsdag|torsdag|fredag", "gi");
+const DAY_OFF_UGE_RE = ubRegExp(String.raw `${UB_START}uge\s*\d{1,2}${UB_END}`, "gi");
+export const LEADING_HEADING_DATE_RE = /^(?:\d{4}-\d{2}-\d{2}|(?:mandag|tirsdag|onsdag|torsdag|fredag)\s+(?:d\.?\s*)?\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?\.?)(?:\s+kl\.?\s*\d{1,2}[:.]\d{2}(?:\s*[-–]\s*\d{1,2}[:.]\d{2})?)?\s*[·:-]?\s*/i;
+/** Resolves single dates, date ranges, weekday lists, or week spans from a Danish day-off sentence. */
+export function resolveDayOffDatesForSegment(params) {
+    const { seg, anchorToday, weekStartIso, baseIsoWeek, targetWeek, allowNextShift, activeDay, } = params;
+    const parts = seg
+        .split(DAY_OFF_CLAUSE_SPLIT_RE)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    const offClauses = parts.filter((c) => isDayOffText(c));
+    const scopes = offClauses.length > 0 ? offClauses : [seg];
+    const dates = new Set();
+    for (const scope of scopes) {
+        let hadRange = false;
+        for (const m of scope.matchAll(DAY_OFF_DATE_RANGE_RE)) {
+            const pair = extractExplicitDates(m[0], anchorToday);
+            if (pair.length >= 2 && pair[0] && pair[1] && pair[1] >= pair[0]) {
+                if (diffDaysIso(pair[1], pair[0]) <= 45) {
+                    hadRange = true;
+                    for (const d of expandIsoDateRange(pair[0], pair[1], 46))
+                        dates.add(d);
+                }
+            }
+        }
+        if (hadRange)
+            continue;
+        const explicit = extractExplicitDates(scope, anchorToday);
+        if (explicit.length > 0) {
+            for (const d of explicit)
+                dates.add(d);
+            continue;
+        }
+        const targetMon = getMondayOfIsoWeekUtc(targetWeek) ?? weekStartIso;
+        const wds = [...scope.matchAll(DAY_OFF_WEEKDAY_RE)].map((m) => m[0]);
+        if (wds.length > 0) {
+            for (const wd of wds) {
+                const d = parseDanishDate(wd, anchorToday, targetMon);
+                if (d)
+                    dates.add(d);
+            }
+            continue;
+        }
+        const parsed = parseDanishDate(scope, anchorToday, weekStartIso);
+        if (parsed) {
+            dates.add(parsed);
+            continue;
+        }
+        if (activeDay) {
+            dates.add(activeDay);
+            continue;
+        }
+        const weekMentions = [...scope.matchAll(DAY_OFF_UGE_RE)].map((m) => resolveScopedIsoWeek(m[0], baseIsoWeek, allowNextShift));
+        const weeks = weekMentions.length > 0 ? weekMentions : [targetWeek];
+        for (const wk of weeks) {
+            const mon = getMondayOfIsoWeekUtc(wk);
+            if (mon) {
+                for (let i = 0; i < 5; i += 1)
+                    dates.add(addDaysIso(mon, i));
+            }
+        }
+    }
+    return [...dates];
 }

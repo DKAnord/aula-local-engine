@@ -1,3 +1,4 @@
+import { hasAssignmentHandinCue } from "./action-cues.js";
 import { isWithinCalendarHorizon } from "./calendar-noise.js";
 import { parseDanishDate, resolveSchoolYearDate } from "./danish-date.js";
 import { ACTION_CUE_RE, HARD_DEADLINE_RE } from "./noise-filters.js";
@@ -137,6 +138,7 @@ export function stripTimetableBoilerplate(rawText) {
         const isBioTimeContinuation = /^\d{1,2}[:.]\d{2}\s*[-–]\s*\d{1,2}[:.]\d{2}$/.test(trimmed) &&
             isBioExcursionText(`${prevTrimmed} ${trimmed}`);
         if (ACTION_PRESERVE_RE.test(trimmed) ||
+            hasAssignmentHandinCue(trimmed) ||
             isBioExcursionText(trimmed) ||
             hasProseEventOrClosureCue(trimmed) ||
             isBioTimeContinuation) {

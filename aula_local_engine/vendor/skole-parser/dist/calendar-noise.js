@@ -1,3 +1,4 @@
+import { hasAssignmentHandinCue } from "./action-cues.js";
 import { diffDaysIso, extractDeadlineFromText } from "./danish-date.js";
 import { isBioExcursionText } from "./skema-rules.js";
 import { hasProseEventOrClosureCue, isStandingPolicyRule, } from "./standing-rule-guard.js";
@@ -24,30 +25,17 @@ export const HARD_FUTURE_ACTION_RE = wordWrap([
 ]);
 const CALENDAR_HOLIDAY_FYI_RE = ubRegExp(String.raw `^\s*(?:ferie\/fri|juleferie|vinterferie|påskeferie|efterårsferie|sommerferie|kr\.?\s*himmelfartsdag|fridag\s+efter\s+kr\.?\s*himmelfartsdag|2\.?\s*pinsedag|sidste\s+skoledag(?:\s+.*)?|sfo\s+er\s+åben|(?:fordybelses|tema|emne|projekt)-?uge${UB_END}.*|klasserådsmøde${UB_END}.*|(?:\d{4}-\d{2}-\d{2}\s*[·:-]\s*)?generelt\s+om\s+ugen(?:\s*[-–:]\s*(?:for\s+)?uge\s*\d{1,2})?)\s*\.?\s*$`, "i");
 const ACTIONABLE_CALENDAR_RE = wordWrap([
-    "tur",
-    "udflugt",
-    "lejrskole",
-    "ekskursion",
-    "fagdag\\s+ud\\s+af\\s+huset",
-    "ud\\s+af\\s+huset",
+    "tur|udflugt|lejrskole|ekskursion|fagdag\\s+ud\\s+af\\s+huset|ud\\s+af\\s+huset",
     "(?:vi\\s+)?tager\\s+(?:bussen|toget)",
     "tager\\s+(?:bus|tog)\\s+til",
     "cykle\\w*\\s+rundt",
     "besøg(?:er)?\\s+(?:i|på)",
     "besøg\\s+af\\s+forældre",
-    "\\p{L}*museum",
-    "\\p{L}*museet",
-    "naturcent\\w*",
-    "naturskol\\w*",
+    "\\p{L}*museum|\\p{L}*museet|naturcent\\w*|naturskol\\w*",
     "\\p{L}*gudstjeneste\\w*",
     "(?:i|til)\\s+\\p{L}*kirke(?:n)?",
-    "julekoncert\\w*",
-    "lucia(?:\\s*optog\\w*)?",
-    "slå(?:et|s)\\s+sammen",
-    "lukket",
-    "pædagogisk\\s+dag",
-    "erstatningsfri\\w*",
-    "aflyst",
+    "julekoncert\\w*|lucia(?:\\s*optog\\w*)?|slå(?:et|s)\\s+sammen",
+    "lukket|pædagogisk\\s+dag|erstatningsfri\\w*|aflyst",
     "ingen\\s+(?:idræt|svømning|gymnastik|udeskole|bibliotek\\w*|mini-?bib\\w*|bio(?:graf\\w*)?)",
     "salatbar",
     "kantine",
@@ -191,7 +179,8 @@ export function isSaveTheDateMereInfo(text) {
     const withoutPlaceholder = text
         .replace(TRAILING_MERE_INFO_RE, " ")
         .replace(MERE_INFO_PLACEHOLDER_RE, " ");
-    return !CONCRETE_CALENDAR_PREP_RE.test(withoutPlaceholder);
+    return (!CONCRETE_CALENDAR_PREP_RE.test(withoutPlaceholder) &&
+        !hasAssignmentHandinCue(withoutPlaceholder));
 }
 /** Filters calendar titles so only actionable, non-placeholder entries within horizon surface. */
 export function isActionableCalendarEntry(text, options) {
@@ -218,6 +207,7 @@ export function isActionableCalendarEntry(text, options) {
         return false;
     }
     return (ACTIONABLE_CALENDAR_RE.test(trimmed) ||
+        hasAssignmentHandinCue(trimmed) ||
         isBioExcursionText(trimmed) ||
         hasProseEventOrClosureCue(trimmed));
 }

@@ -1,4 +1,4 @@
-import { ACTION_CUE_NON_BDAY_RE, ACTION_CUE_RE, HARD_DEADLINE_RE, MENU_DOC_RE, MENU_SHOP_ONLY_RE, PHOTO_EVENT_CUE_RE, ROUTINE_HOMEWORK_RE, TOPIC_SPLIT_RE, } from "./action-cues.js";
+import { ACTION_CUE_NON_BDAY_RE, ACTION_CUE_RE, HARD_DEADLINE_RE, hasAssignmentHandinCue, MENU_DOC_RE, MENU_SHOP_ONLY_RE, PHOTO_EVENT_CUE_RE, ROUTINE_HOMEWORK_RE, TOPIC_SPLIT_RE, } from "./action-cues.js";
 import { DEFAULT_CALENDAR_LOOKAHEAD_DAYS, HARD_FUTURE_ACTION_RE, IN_SCHOOL_VISITOR_RE, isActionableCalendarEntry, isConditionalReassuranceNoise, isSaveTheDateMereInfo, isWithinCalendarHorizon, } from "./calendar-noise.js";
 import { extractExplicitDates } from "./danish-date.js";
 import { isParentAckReplyNoise, isParentQuestionNoise, isRoutineHomeworkOnly, stripQuotedTitles, } from "./excursion-guards.js";
@@ -72,6 +72,7 @@ export function isOnnxCandidateNoise(segment, meta) {
         isSharedChatterOrGovernanceNoise(trimmed) ||
         isUndatedCozyAnticipationNoise(trimmed, meta));
 }
+const hasActionCue = (t) => ACTION_CUE_RE.test(t) || hasAssignmentHandinCue(t) || isBioExcursionText(t);
 /** Filters conversational chatter, in-school visitor FYIs, canteen prices, external flyers, and blank forms. */
 export function isNoiseSegment(segment) {
     const trimmed = segment.trim();
@@ -100,10 +101,9 @@ export function isNoiseSegment(segment) {
     const cueTarget = isProceedsToClassFundOnly(trimmed)
         ? stripClassFundWords(baseCueTarget)
         : baseCueTarget;
-    const hasCue = ACTION_CUE_RE.test(cueTarget) || isBioExcursionText(cueTarget);
-    if (MENU_DOC_RE.test(trimmed) && !hasCue && !HARD_DEADLINE_RE.test(trimmed)) {
+    const hasCue = hasActionCue(cueTarget);
+    if (MENU_DOC_RE.test(trimmed) && !hasCue && !HARD_DEADLINE_RE.test(trimmed))
         return true;
-    }
     if (!hasCue)
         return true;
     return (GUARDED_TYPES_RE.test(trimmed) && !isActionableBirthdaySegment(trimmed));
@@ -116,9 +116,7 @@ export function isExternalFlyerGroups(groups) {
 /** True when `text` retains a concrete non-fund action or excursion cue after stripping proceeds-only fund mentions. */
 export function hasNonFundActionCue(text) {
     const cleaned = stripClassFundWords(text);
-    return (ACTION_CUE_RE.test(cleaned) ||
-        HARD_DEADLINE_RE.test(cleaned) ||
-        isBioExcursionText(cleaned));
+    return hasActionCue(cleaned) || HARD_DEADLINE_RE.test(cleaned);
 }
 /** Rejects LLM-emitted no-action sentinels, routine menus/homework/classwork, bare subjects, visitor FYIs, flyers, and recaps. */
 export function isLlmNoiseAction(action) {
@@ -149,10 +147,11 @@ export function isLlmNoiseAction(action) {
     const cueTarget = STORY_WORD_RE.test(unquotedText) ? unquotedText : text;
     if (LEKTIER_WORD_RE.test(text) &&
         !HARD_DEADLINE_RE.test(unquotedText) &&
-        !PHYSICAL_OR_ADMIN_ACTION_CUE_RE.test(unquotedText)) {
+        !PHYSICAL_OR_ADMIN_ACTION_CUE_RE.test(unquotedText) &&
+        !hasAssignmentHandinCue(unquotedText)) {
         return true;
     }
-    const hasCue = ACTION_CUE_RE.test(cueTarget) || isBioExcursionText(cueTarget);
+    const hasCue = hasActionCue(cueTarget);
     if (MENU_DOC_RE.test(text) && !hasCue && !HARD_DEADLINE_RE.test(text))
         return true;
     if (LLM_BARE_SUBJECT_RE.test(action.title) &&

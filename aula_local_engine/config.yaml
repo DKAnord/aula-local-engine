@@ -1,6 +1,6 @@
 name: "Aula Local Engine (skole-parser)"
 description: "100% local Danish school & Aula text/PDF/OCR analyzer powered by MIT skole-parser - zero cloud AI calls."
-version: "0.1.1"
+version: "0.1.2"
 slug: "aula_local_engine"
 url: "https://github.com/DKAnord/aula-local-engine"
 arch:

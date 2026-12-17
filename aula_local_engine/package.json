@@ -1,6 +1,6 @@
 {
   "name": "aula-local-engine",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "100% local Danish school & Aula analyzer for Home Assistant powered by skole-parser",

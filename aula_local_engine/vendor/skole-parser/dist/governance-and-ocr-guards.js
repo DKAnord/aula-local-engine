@@ -1,4 +1,4 @@
-import { ACTION_CUE_RE, HARD_DEADLINE_RE, MENU_DOC_RE, PARENT_SIGNUP_CUE_SOURCE, } from "./action-cues.js";
+import { ACTION_CUE_RE, HARD_DEADLINE_RE, hasAssignmentHandinCue, MENU_DOC_RE, PARENT_SIGNUP_CUE_SOURCE, } from "./action-cues.js";
 import { IN_SCHOOL_VISITOR_RE } from "./calendar-noise.js";
 import { extractDanishPhone, extractMobilePayBox, } from "./contact-extractors.js";
 import { AULA_POST_META_LINE_RE, extractExplicitDates } from "./danish-date.js";
@@ -213,14 +213,15 @@ const DATED_SCHOOL_EVENT_ANCHOR_RE = ubRegExp([
     String.raw `${UB_START}morgenmad\w*${UB_END}(?=[^.!?\n]{0,40}${UB_START}(?:kl\.?|husk|medbring\w*|skriv(?:e|er)?\s+(?:jer|sig|dig)\s+på|tilmeld\w*|seddel|opgave)${UB_END})`,
     PARENT_SIGNUP_CUE_SOURCE,
 ].join("|"), "i");
-/** True when a heuristic action has a hard payment, contact, URL, deadline, consent request, dated school event/sign-up, special bring-day, or cinema excursion anchor immune to ONNX noise suppression. */
+/** True when a heuristic action has a hard payment, contact, URL, deadline, consent request, dated school event/sign-up, hand-in, special bring-day, or cinema excursion anchor immune to ONNX noise suppression. */
 export function isHardAnchoredOnnxAction(action) {
     const combined = `${action.title} ${action.quote}`;
     const hasDatedSchoolAnchor = Boolean(action.date &&
         !isPastRecapNoise(combined) &&
         !IN_SCHOOL_VISITOR_RE.test(combined) &&
         (SPECIAL_BRING_DAY_RE.test(combined) ||
-            DATED_SCHOOL_EVENT_ANCHOR_RE.test(combined)));
+            DATED_SCHOOL_EVENT_ANCHOR_RE.test(combined) ||
+            hasAssignmentHandinCue(combined)));
     return Boolean(action.mobilePayBox ||
         action.rsvpPhone ||
         action.url ||

@@ -23,6 +23,10 @@ export interface ReconcilePresenceLike {
 export interface ReconcileFamilyAulaPlanParams {
     todayIso: string;
     calendarLessons: TimetableLesson[];
+    calendarOffDates?: Array<{
+        child?: string;
+        date: string;
+    }>;
     weekPlanDocs: UgeplanDocLike[];
     extractedActions: ExtractedAction[];
     threads?: ReconcileMessageLike[];

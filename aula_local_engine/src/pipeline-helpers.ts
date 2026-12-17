@@ -50,7 +50,7 @@ const KID_PACK_NOUN_RE =
   /(?:^|[^a-zæøå])(madpakke|idr[æa]tst[øo]j|badet[øo]j|skiftet[øo]j|regnt[øo]j|flyverdragt|drikkedunk|biblioteksb[øo]ger|chromebook|h[øo]retelefoner|penalhus|cykelhjelm)(?=$|[^a-zæøå])/i;
 
 const RETROSPECTIVE_PRAISE_RE =
-  /(?:^|[^a-zæøå])(hvor\s+var\b.{0,50}(?:fint|godt|hyggeligt|dejligt|sk[øo]nt|sejt|flotte?)|det\s+var\s+(?:s[åa]\s+)?(?:fint|godt|hyggeligt|dejligt|sk[øo]nt|sejt)|tak\s+for\s+(?:en\s+)?(?:dejlig|god|hyggelig|fin|sk[øo]n))(?=$|[^a-zæøå])/i;
+  /(?:^|[^a-zæøå])(hvor\s+var\b.{0,50}(?:fint|godt|hyggeligt|dejligt|sk[øo]nt|sejt|flotte?|smukt)|det\s+var\s+(?:s[åa]\s+)?(?:fint|godt|hyggeligt|dejligt|sk[øo]nt|sejt|smukt)|tak\s+for\s+(?:en\s+)?(?:dejlig|god|hyggelig|fin|sk[øo]n|smuk))(?=$|[^a-zæøå])/i;
 
 const FUTURE_ACTION_CUE_RE =
   /(?:^|[^a-zæøå])(husk|medbring|skal\s+(?:have|medbringe|aflevere|betale|tilmelde|m[øo]de|p[åa]\s+tur)|senest|frist|s\.?u\.?|tilmeld|indbetal|kl\.?\s*\d{1,2})(?=$|[^a-zæøå])/i;

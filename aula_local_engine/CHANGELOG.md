@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+- Synket til `skole-parser` `v0.3.6` (dansk helligdags- og juleferiekalender der undertrykker skabelon-udstyrspåmindelser på helligdage/fridage, selvstændige danske afleveringsregler med ONNX hard-anchor, samt udvidede recap-/støjfiltre).
+- Tilføjet `"smukt"`/`"smuk"` til efterfilteret `isRetrospectivePraiseOnly` i `pipeline-helpers.ts` for at undgå falske punkter fra retrospektive Lucia-/klasseopslag.
+
 ## 0.1.1
 - Synket til `skole-parser` `v0.3.4` (med slank `package-lock.json` uden nested dev-afhængigheder) samt robust SHA-256-verifikation i sync-workflowet.
 - Sikkerheds- og stabilitetshærdning: prototype-pollution-beskyttelse (`Object.create(null)` + streng dato-/nøglevalidering), per-barn `enabledGearRules`-isolation, raceløs `Semaphore`-overdragelse omkring `unpdf`/OCR, `-scale-to 2400` på `pdftoppm`, sanitering af midlertidige `/tmp`-stier og HTTP `400`/`500`-fejl, samt dynamisk `ENGINE_VERSION` fra `package.json`.

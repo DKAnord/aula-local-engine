@@ -1,6 +1,7 @@
 export * from "./aula-schedule-utils.js";
 export * from "./daily-driver.js";
 export * from "./danish-date.js";
+export * from "./danish-holidays.js";
 export * from "./dedupe.js";
 export * from "./followup-reconcile.js";
 export { isCanteenMenuPriceNoise, isHardAnchoredOnnxAction, isInstitutionalBudgetOrGovernanceNoise, isUndatedOptionalVolunteerNoise, isUsablePhotoOcrText, } from "./governance-and-ocr-guards.js";

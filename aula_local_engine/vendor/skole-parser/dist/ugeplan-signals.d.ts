@@ -38,8 +38,11 @@ export declare function collectSkemaTextSignals(params: {
 }, sink: UgeplanSignalSink): void;
 /** Collects signals from ugeplan docs (intro + daily) into `sink` and returns grouped docs. */
 export declare function collectDocSignalsIntoSink<T extends UgeplanDocLike>(docs: T[], fallbackAnchor: string, sink: UgeplanSignalSink): Map<string, T[]>;
-/** Drops lower-priority ugeplan gear reminders contradicted by higher-priority cancellations. */
-export declare function suppressLowerPriorityUgeGear(actions: ExtractedAction[], actionSourceMap: Record<string, string>, todayIso: string): ExtractedAction[];
+/** Drops lower-priority ugeplan gear reminders contradicted by higher-priority cancellations, holidays, or days off. */
+export declare function suppressLowerPriorityUgeGear(actions: ExtractedAction[], actionSourceMap: Record<string, string>, todayIso: string, offDates?: Array<{
+    child?: string;
+    date: string;
+}>): ExtractedAction[];
 /** Returns true when a fixed-schedule PE day should NOT emit a silent cancellation alert. */
 export declare function shouldSkipSilentPeDate(params: {
     child: string | undefined;

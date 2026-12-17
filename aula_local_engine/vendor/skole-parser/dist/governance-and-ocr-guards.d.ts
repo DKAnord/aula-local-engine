@@ -26,7 +26,7 @@ export declare function isBareContactLine(text: string): boolean;
 export declare function stripBarePhotoHeaderLines(para: string): string;
 /** Strips Aula thread comment attribution and timestamp headers (`Kommentar: Lærer ... - DD/MM kl. HH:MM:`) so post timestamps never pose as event dates or times. */
 export declare function stripAulaCommentHeaders(text: string): string;
-/** True when a heuristic action has a hard payment, contact, URL, deadline, consent request, dated school event/sign-up, special bring-day, or cinema excursion anchor immune to ONNX noise suppression. */
+/** True when a heuristic action has a hard payment, contact, URL, deadline, consent request, dated school event/sign-up, hand-in, special bring-day, or cinema excursion anchor immune to ONNX noise suppression. */
 export declare function isHardAnchoredOnnxAction(action: ExtractedAction): boolean;
 /** Filters undated curriculum announcements (`Kommende fagdag skal vi have dansk`) and undated bare pickup lines (`Afhente julesmåkage dej`). */
 export declare function isUndatedCurriculumOrPickupNoise(text: string, meta?: {

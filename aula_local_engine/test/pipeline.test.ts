@@ -174,6 +174,13 @@ describe("runReconcilePipeline (zero-cloud local engine)", () => {
             title: "Ugens hilsen fra klassen",
             html: "<p>Hvor var Luciaoptoget bare fint! Tak for en rigtig dejlig dag i skolen.</p>",
           },
+          {
+            id: "504",
+            kind: "post",
+            publishedAt: "2026-12-11T12:00:00+01:00",
+            title: "Ugebrev fra skolen",
+            html: "<p>Først så vi 3. klasserne gå Lucia, det var så smukt.</p>",
+          },
         ],
       },
       null,
@@ -190,6 +197,43 @@ describe("runReconcilePipeline (zero-cloud local engine)", () => {
     const praisePost = res.postSummaries.find((s) => s.id === "503");
     expect(praisePost?.relevant).toBe(false);
     expect(praisePost?.actionCount).toBe(0);
+
+    const smuktPost = res.postSummaries.find((s) => s.id === "504");
+    expect(smuktPost?.relevant).toBe(false);
+    expect(smuktPost?.actionCount).toBe(0);
+  });
+
+  it("suppresses routine template weekplan gear reminders on Danish Christmas holidays (v0.3.5+)", async () => {
+    const res = await runReconcilePipeline(
+      {
+        today: "2026-12-17",
+        isEveningWindow: false,
+        children: [
+          {
+            name: "Emil",
+            institutionType: "school",
+            weekPlans: [
+              {
+                weekKey: "naeste_uge",
+                isoWeek: "2026-W52",
+                provider: "EasyIQ",
+                html: [
+                  "<h3>Torsdag</h3><p>Husk biblioteksbøger.</p>",
+                  "<h3>Fredag</h3><p>Husk idrætstøj.</p>",
+                ].join(""),
+              },
+            ],
+          },
+        ],
+      },
+      null,
+      false,
+    );
+
+    const holidayItems = res.husk.filter(
+      (a) => a.date === "2026-12-24" || a.date === "2026-12-25",
+    );
+    expect(holidayItems).toHaveLength(0);
   });
 
   it("uses skole-parser SSOT for 'Gået' flip, weekend rollover, timetable consolidation, and pickedUpShort", async () => {
