@@ -3,11 +3,125 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { promisify } from "node:util";
+import { htmlToStructuredText } from "./html-clean.js";
 
 const execFileAsync = promisify(execFile);
 const MAX_PDF_TEXT_PAGES = 8;
 const PDF_TEXT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_OCR_QUEUE = 8;
+
+const IMAGE_EXTS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".bmp",
+  ".tif",
+  ".tiff",
+]);
+
+const IMAGE_MIME_TO_EXT: Record<string, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/jpg": ".jpg",
+  "image/webp": ".webp",
+  "image/bmp": ".bmp",
+  "image/tiff": ".tif",
+};
+
+export function normalizeMimeType(mimeType: string): string {
+  return (mimeType || "").split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+export function sniffDocumentType(
+  buffer: Buffer,
+): { kind: "pdf" } | { kind: "image"; ext: string } | null {
+  if (buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-") {
+    return { kind: "pdf" };
+  }
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0xef &&
+    buffer[1] === 0xbb &&
+    buffer[2] === 0xbf &&
+    buffer.subarray(3, 8).toString("ascii") === "%PDF-"
+  ) {
+    return { kind: "pdf" };
+  }
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return { kind: "image", ext: ".png" };
+  }
+  if (
+    buffer.length >= 3 &&
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff
+  ) {
+    return { kind: "image", ext: ".jpg" };
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buffer.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return { kind: "image", ext: ".webp" };
+  }
+  if (
+    buffer.length >= 4 &&
+    ((buffer[0] === 0x49 &&
+      buffer[1] === 0x49 &&
+      buffer[2] === 0x2a &&
+      buffer[3] === 0x00) ||
+      (buffer[0] === 0x4d &&
+        buffer[1] === 0x4d &&
+        buffer[2] === 0x00 &&
+        buffer[3] === 0x2a))
+  ) {
+    return { kind: "image", ext: ".tif" };
+  }
+  if (
+    buffer.length >= 14 &&
+    buffer[0] === 0x42 &&
+    buffer[1] === 0x4d &&
+    buffer[6] === 0x00 &&
+    buffer[7] === 0x00 &&
+    buffer[8] === 0x00 &&
+    buffer[9] === 0x00
+  ) {
+    return { kind: "image", ext: ".bmp" };
+  }
+  return null;
+}
+
+export async function openPdfWithTimeout<
+  T extends { destroy: () => Promise<void> },
+>(openPromise: Promise<T>, timeoutMs: number): Promise<T> {
+  let adopted = false;
+  try {
+    const doc = await withTimeout(openPromise, timeoutMs, "pdf_open");
+    adopted = true;
+    return doc;
+  } finally {
+    if (!adopted) {
+      openPromise.then(
+        (doc) => {
+          void doc.destroy().catch(() => {});
+        },
+        () => {},
+      );
+    }
+  }
+}
 
 export class OcrQueueFullError extends Error {
   readonly statusCode = 503;
@@ -154,10 +268,19 @@ export class LocalDocumentExtractor {
     mimeType: string,
     filename: string,
   ): Promise<DocumentTextResult> {
-    const lowerMime = (mimeType || "").toLowerCase();
+    const baseMime = normalizeMimeType(mimeType);
     const ext = extname(filename || "").toLowerCase();
 
-    if (lowerMime.startsWith("text/") || ext === ".txt") {
+    if (baseMime === "text/html" || ext === ".html" || ext === ".htm") {
+      return {
+        text: htmlToStructuredText(buffer.toString("utf8")),
+        method: "plain_text",
+        ocrUsed: false,
+        pagesProcessed: 1,
+      };
+    }
+
+    if (baseMime.startsWith("text/") || ext === ".txt") {
       return {
         text: buffer.toString("utf8").trim(),
         method: "plain_text",
@@ -166,15 +289,25 @@ export class LocalDocumentExtractor {
       };
     }
 
-    if (lowerMime === "application/pdf" || ext === ".pdf") {
+    if (baseMime === "application/pdf" || ext === ".pdf") {
       return this.extractFromPdf(buffer);
     }
 
-    if (
-      lowerMime.startsWith("image/") ||
-      [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"].includes(ext)
-    ) {
-      return this.extractFromImage(buffer, ext || ".png");
+    if (baseMime.startsWith("image/") || IMAGE_EXTS.has(ext)) {
+      const imgExt = IMAGE_EXTS.has(ext)
+        ? ext
+        : (IMAGE_MIME_TO_EXT[baseMime] ?? ".png");
+      return this.extractFromImage(buffer, imgExt);
+    }
+
+    if (baseMime === "" || baseMime === "application/octet-stream") {
+      const sniffed = sniffDocumentType(buffer);
+      if (sniffed?.kind === "pdf") {
+        return this.extractFromPdf(buffer);
+      }
+      if (sniffed?.kind === "image") {
+        return this.extractFromImage(buffer, sniffed.ext);
+      }
     }
 
     return {
@@ -194,10 +327,9 @@ export class LocalDocumentExtractor {
       try {
         const deadline = Date.now() + PDF_TEXT_TIMEOUT_MS;
         const { getDocumentProxy } = await import("unpdf");
-        const loadedPdf = (await withTimeout(
+        const loadedPdf = (await openPdfWithTimeout(
           getDocumentProxy(new Uint8Array(buffer)),
           deadline - Date.now(),
-          "pdf_open",
         )) as unknown as PdfProxyLike;
         pdf = loadedPdf;
         const maxPages = Math.min(loadedPdf.numPages, MAX_PDF_TEXT_PAGES);
@@ -269,35 +401,24 @@ export class LocalDocumentExtractor {
       try {
         const pdfPath = join(dir, "input.pdf");
         await writeFile(pdfPath, buffer);
-        // Rasterize first 4 pages max (capped at 2400px) to protect Raspberry Pi RAM/CPU
-        await execFileAsync(
-          "pdftoppm",
-          [
-            "-png",
-            "-r",
-            "200",
-            "-scale-to",
-            "2400",
-            "-f",
-            "1",
-            "-l",
-            "4",
-            pdfPath,
-            join(dir, "p"),
-          ],
-          { timeout: 25_000 },
-        );
-        const pngs = (await readdir(dir))
-          .filter((f) => f.endsWith(".png"))
-          .sort();
+        const pngs = await this.rasterizePdfToPngs(pdfPath, dir);
         const lang = this.pickTesseractLang();
         const pageTexts: string[] = [];
         for (const png of pngs) {
           const out = await this.runTesseractFile(join(dir, png), lang);
           if (out) pageTexts.push(out);
         }
+        const ocrText = pageTexts.join("\n\n").trim();
+        if (!ocrText && text) {
+          return {
+            text,
+            method: "pdf_text",
+            ocrUsed: false,
+            pagesProcessed: Math.max(1, pages),
+          };
+        }
         return {
-          text: pageTexts.join("\n\n").trim(),
+          text: ocrText,
           method: "pdf_ocr",
           ocrUsed: true,
           pagesProcessed: pngs.length,
@@ -366,6 +487,31 @@ export class LocalDocumentExtractor {
         await rm(dir, { recursive: true, force: true });
       }
     });
+  }
+
+  private async rasterizePdfToPngs(
+    pdfPath: string,
+    dir: string,
+  ): Promise<string[]> {
+    // Rasterize first 4 pages max (capped at 2400px) to protect Raspberry Pi RAM/CPU
+    await execFileAsync(
+      "pdftoppm",
+      [
+        "-png",
+        "-r",
+        "200",
+        "-scale-to",
+        "2400",
+        "-f",
+        "1",
+        "-l",
+        "4",
+        pdfPath,
+        join(dir, "p"),
+      ],
+      { timeout: 25_000 },
+    );
+    return (await readdir(dir)).filter((f) => f.endsWith(".png")).sort();
   }
 
   private pickTesseractLang(): string {
