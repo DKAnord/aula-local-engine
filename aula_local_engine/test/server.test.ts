@@ -254,6 +254,74 @@ describe("aula-local-engine HTTP server", () => {
     expect(data.actions.some((a) => a.date === "2026-12-18")).toBe(true);
   });
 
+  it("handles parameterized text/html and sniffed PDF documents via POST /v1/parse/document", async () => {
+    const htmlB64 = Buffer.from(
+      "<p>Husk sv&oslash;mmet&oslash;j og h&aring;ndkl&aelig;de onsdag d. 2/12.</p>",
+      "utf8",
+    ).toString("base64");
+    const htmlRes = await fetch(`${baseUrl}/v1/parse/document`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        child: "Alma",
+        mimeType: "text/html; charset=utf-8",
+        contentBase64: htmlB64,
+      }),
+    });
+    expect(htmlRes.status).toBe(200);
+    const htmlData = (await htmlRes.json()) as {
+      ok: boolean;
+      extraction: { method: string };
+      husk: Array<{ date: string | null }>;
+    };
+    expect(htmlData.ok).toBe(true);
+    expect(htmlData.extraction.method).toBe("plain_text");
+    expect(htmlData.husk.some((a) => a.date === "2026-12-02")).toBe(true);
+
+    // Minimal valid PDF 1.4 with > 40 non-whitespace chars and omitted mimeType/filename
+    const stream =
+      "BT\n/F1 12 Tf\n72 720 Td\n(Husk madpakke og drikkedunk fredag d. 4/12 til skovtur med klassen.) Tj\nET";
+    const objs = [
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+      "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+      `5 0 obj\n<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    ];
+    let pdfStr = "%PDF-1.4\n";
+    const offs: number[] = [];
+    for (const o of objs) {
+      offs.push(Buffer.byteLength(pdfStr, "latin1"));
+      pdfStr += o;
+    }
+    const xrefPos = Buffer.byteLength(pdfStr, "latin1");
+    pdfStr += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    for (const off of offs) {
+      pdfStr += `${String(off).padStart(10, "0")} 00000 n \n`;
+    }
+    pdfStr += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+
+    const pdfRes = await fetch(`${baseUrl}/v1/parse/document`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        child: "Alma",
+        contentBase64: Buffer.from(pdfStr, "latin1").toString("base64"),
+      }),
+    });
+    expect(pdfRes.status).toBe(200);
+    const pdfData = (await pdfRes.json()) as {
+      ok: boolean;
+      extraction: { method: string };
+      husk: Array<{ date: string | null }>;
+    };
+    expect(pdfData.ok).toBe(true);
+    expect(pdfData.extraction.method).toBe("pdf_text");
+    expect(pdfData.husk.some((a) => a.date === "2026-12-04")).toBe(true);
+  });
+
   it("returns HTTP 400 for wrong field types and forbidden prototype keys", async () => {
     const badTextType = await fetch(`${baseUrl}/v1/parse/text`, {
       method: "POST",
