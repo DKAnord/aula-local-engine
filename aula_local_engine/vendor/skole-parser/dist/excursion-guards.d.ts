@@ -11,6 +11,8 @@ export declare function isRoutineHomeworkExcursionLine(text: string): boolean;
 export declare function isRoutineHomeworkOnly(text: string): boolean;
 /** Parses `HH:MM-HH:MM` or `HH.MM-HH.MM` lesson/event time slots into minutes since midnight. */
 export declare function parseLessonSlotMinutes(text?: string | null): LessonSlotMinutes | null;
+/** Parses excursion range slots or open-ended start times ("afgang kl. 12:00") so half-day trips keep morning PE. */
+export declare function parseExcursionSlotMinutes(text?: string | null): LessonSlotMinutes | null;
 /** True only when both slots exist and do not overlap (`endA <= startB || endB <= startA`). */
 export declare function areLessonSlotsDisjoint(a: LessonSlotMinutes | null, b: LessonSlotMinutes | null): boolean;
 /** True when text explicitly says gear/items do NOT need to be brought. */

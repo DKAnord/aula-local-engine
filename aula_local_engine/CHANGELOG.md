@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.3
+- Synket til `skole-parser` `v0.3.8` (inkl. `v0.3.7` daterede temadage & praktisk tøj-forberedelse, plus tømningsfrister for glemt tøj, aftenåbning i SFO og halvdagsture der bevarer morgen-idræt).
+
 ## 0.1.2
 - Synket til `skole-parser` `v0.3.6` (dansk helligdags- og juleferiekalender der undertrykker skabelon-udstyrspåmindelser på helligdage/fridage, selvstændige danske afleveringsregler med ONNX hard-anchor, samt udvidede recap-/støjfiltre).
 - Tilføjet `"smukt"`/`"smuk"` til efterfilteret `isRetrospectivePraiseOnly` i `pipeline-helpers.ts` for at undgå falske punkter fra retrospektive Lucia-/klasseopslag.

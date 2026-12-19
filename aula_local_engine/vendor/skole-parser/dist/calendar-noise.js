@@ -2,6 +2,7 @@ import { hasAssignmentHandinCue } from "./action-cues.js";
 import { diffDaysIso, extractDeadlineFromText } from "./danish-date.js";
 import { isBioExcursionText } from "./skema-rules.js";
 import { hasProseEventOrClosureCue, isStandingPolicyRule, } from "./standing-rule-guard.js";
+import { hasTimedOrDatedThemeDayCue } from "./themeday-and-prep-rules.js";
 import { UB_END, UB_START, ubRegExp, ubWrap, wordWrap, } from "./unicode-boundary.js";
 export const DEFAULT_CALENDAR_LOOKAHEAD_DAYS = 45;
 export const IN_SCHOOL_VISITOR_RE = ubRegExp(String.raw `${UB_START}(?:besøg\s+af\s+(?:studerende|forfatter|teater|politi|brandvæsen)${UB_END}|studerende\s+fra(?=\s)|foregår\s+i\s+skoletiden${UB_END}|spiller\s+koncert\s+for\s+os${UB_END}|vi\s+skal\s+se\s+(?:\d\.?\s*klass\w*\s+gå\s+lucia|.*(?:teater|forestilling|optræde))${UB_END})`, "i");
@@ -35,6 +36,8 @@ const ACTIONABLE_CALENDAR_RE = wordWrap([
     "\\p{L}*gudstjeneste\\w*",
     "(?:i|til)\\s+\\p{L}*kirke(?:n)?",
     "julekoncert\\w*|lucia(?:\\s*optog\\w*)?|slå(?:et|s)\\s+sammen",
+    "aftenåbning\\w*|aftenpasning\\w*|aften-?åben",
+    "glemt(?:e)?\\s+(?:tøj|sager|ting)|glemtekass\\w*|tømning\\s+af\\s+glemt",
     "lukket|pædagogisk\\s+dag|erstatningsfri\\w*|aflyst",
     "ingen\\s+(?:idræt|svømning|gymnastik|udeskole|bibliotek\\w*|mini-?bib\\w*|bio(?:graf\\w*)?)",
     "salatbar",
@@ -209,7 +212,8 @@ export function isActionableCalendarEntry(text, options) {
     return (ACTIONABLE_CALENDAR_RE.test(trimmed) ||
         hasAssignmentHandinCue(trimmed) ||
         isBioExcursionText(trimmed) ||
-        hasProseEventOrClosureCue(trimmed));
+        hasProseEventOrClosureCue(trimmed) ||
+        hasTimedOrDatedThemeDayCue(trimmed, Boolean(options?.dateIso)));
 }
 /** Keeps Skole-hjem-samtale / meetings across normal horizon and caps other calendar entries to `<= maxLookaheadDays`. */
 export function isWithinCalendarHorizon(dateIso, todayIso, text, maxLookaheadDays = DEFAULT_CALENDAR_LOOKAHEAD_DAYS) {

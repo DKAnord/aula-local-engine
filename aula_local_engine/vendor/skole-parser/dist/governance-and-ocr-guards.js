@@ -7,6 +7,7 @@ import { isPastRecapNoise, stripGiftBudgetCaps } from "./noise-recap-guards.js";
 import { findTimeExpression, normalizeOcrText } from "./ocr-clean.js";
 import { isBioExcursionText } from "./skema-rules.js";
 import { SPECIAL_BRING_DAY_RE } from "./standing-rule-guard.js";
+import { isHardAnchoredThemeDayOrPrep } from "./themeday-and-prep-rules.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 const EXPLICIT_PARENT_ACTION_OVERRIDE_RE = wordWrap([
     "mobilepay",
@@ -221,7 +222,8 @@ export function isHardAnchoredOnnxAction(action) {
         !IN_SCHOOL_VISITOR_RE.test(combined) &&
         (SPECIAL_BRING_DAY_RE.test(combined) ||
             DATED_SCHOOL_EVENT_ANCHOR_RE.test(combined) ||
-            hasAssignmentHandinCue(combined)));
+            hasAssignmentHandinCue(combined) ||
+            isHardAnchoredThemeDayOrPrep(combined)));
     return Boolean(action.mobilePayBox ||
         action.rsvpPhone ||
         action.url ||

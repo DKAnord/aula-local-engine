@@ -9,6 +9,7 @@ export declare const PARENT_SIGNUP_CUE_SOURCE: string;
 export declare const MONTHLY_GENITIVE_BRING_SOURCE: string;
 export declare const KOMMENTER_DEADLINE_SOURCE: string;
 export declare const ROUTINE_HOMEWORK_RE: RegExp;
+export declare const LOST_AND_FOUND_DEADLINE_SOURCE: string;
 export declare const HARD_DEADLINE_RE: RegExp;
 export declare const ACTION_CUE_RE: RegExp;
 export declare const ACTION_CUE_NON_BDAY_RE: RegExp;

@@ -74,7 +74,7 @@ export const PROSE_EVENT_CUE_SOURCE = [
     SCHOOL_CLOSURE_DAY_SOURCE,
     CAMP_RETURN_CUE_SOURCE,
     CLOSING_EVENT_SOURCE,
-    ubWrap("hyggeaften(?:en)?"),
+    ubWrap("hyggeaften(?:en)?|aftenåbning\\w*|aftenpasning\\w*|aften-?åben"),
 ].join("|");
 const PROSE_EVENT_CUE_RE = ubRegExp(PROSE_EVENT_CUE_SOURCE, "i");
 const SINGLE_WEEKDAY_RE = wordWrap([
@@ -146,7 +146,9 @@ const STANDING_POLICY_RES = [
     ubRegExp(String.raw `${UB_START}(?:holder\s+åbent|åbent\s+(?:bibliotek|hus)|åbningstid\w*)${UB_END}[^.!?\n]{0,60}(?:${UB_START}den\s+(?:første|sidste|[1-4]\.)\s+(?:man|tirs|ons|tors|fre|lør|søn)dag\s+i\s+(?:hver\s+)?måneden${UB_END}|${UB_START}hver\s+(?:man|tirs|ons|tors|fre|lør|søn)dag${UB_END})`, "i"),
     wordWrap("mærke\\s+[^.!?\\n]{1,45}\\s+med\\s+navn"),
     wordWrap("fortsat\\s+i\\s+(?:stuens|klassens|børnehavens|vuggestuens|sfo(?:'?ens)?)\\s+køleskab"),
+    wordWrap(["plejer\\s+at", "husk\\s+generelt"]),
 ];
+const WEEKLY_HABITUAL_DAY_RE = wordWrap("hver\\s+(?:anden\\s+)?(?:man|tirs|ons|tors|fre|lør|søn)dag|om\\s+(?:man|tirs|ons|tors|fre|lør|søn)dagen");
 const RECURRING_WEEKDAY_RE = ubRegExp(String.raw `${UB_START}(?:(?:(?:den\s+)?(?:første|forste|anden|tredje|fjerde|sidste|[1-4]\.)\s+|hver\s+(?:anden\s+)?)(?:man|tirs|ons|tors|fre|lør|søn)dag(?:\s+i\s+(?:hver\s+)?(?:måned(?:en)?|mdr\.?))?|(?:(?:(?:hver|denne|næste|naeste)\s+)?måneds|månedens)\s+(?:første|forste|anden|tredje|fjerde|sidste|[1-4]\.)\s+(?:man|tirs|ons|tors|fre|lør|søn)dag)${UB_END}`, "gi");
 const LIABILITY_DISCLAIMER_RE = ubRegExp(String.raw `${UB_START}(?:på\s+(?:(?:børnenes|elevernes|barnets|forældrenes|deres|jeres)\s+)?eget\s+ansvar|tager\s+(?:desværre\s+|heller\s+)?ikke\s+ansvar(?:\s+(?:for|i))?|på\s+forældrenes\s+(?:eget\s+)?ansvar)${UB_END}`, "i");
 const LIABILITY_IMPERATIVE_EXEMPT_RE = wordWrap("husk|pak(?:ke)?|skal\\s+(?:have|tage)|medbring(?:e|er)?|aflyst|lukket|udflugt\\w*|lejrskole\\w*|senest|deadline|tilmelding|forældremøde\\w*|fødselsdag\\w*");
@@ -237,6 +239,10 @@ export function isStandingPolicyRule(text) {
         trimmed
             .split(/[.!?]+(?=\s|$)/)
             .some((part) => NEGATED_BRING_VERB_RE.test(part) && CONTRABAND_ITEM_RE.test(part))) {
+        return true;
+    }
+    if (WEEKLY_HABITUAL_DAY_RE.test(trimmed) &&
+        !SPECIAL_BRING_DAY_RE.test(trimmed)) {
         return true;
     }
     return STANDING_POLICY_RES.some((re) => re.test(trimmed));

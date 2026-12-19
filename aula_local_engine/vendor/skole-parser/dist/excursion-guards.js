@@ -54,6 +54,7 @@ export function isRoutineHomeworkOnly(text) {
         !/(?:månedsopgave|aflever|sidste\s+frist|deadline|tilmelding)/i.test(text));
 }
 const LESSON_SLOT_RE = ubRegExp(String.raw `(?<!${UB_START}d\.?\s*)${UB_START}(\d{1,2})([:.])(\d{2})\s*[-–]\s*(\d{1,2})([:.])(\d{2})${UB_END}`, "i");
+const EXCURSION_START_TIME_RE = ubRegExp(String.raw `(?<!${UB_START}(?:retur|hjemme|tilbage|slut(?:ter)?|hentes)\s+(?:kl\.?\s*)?)(?:${UB_START}(?:afgang|mødetid|starter|fra|kl\.?)\s*)(\d{1,2})[:.](\d{2})${UB_END}`, "i");
 /** Parses `HH:MM-HH:MM` or `HH.MM-HH.MM` lesson/event time slots into minutes since midnight. */
 export function parseLessonSlotMinutes(text) {
     if (!text)
@@ -70,6 +71,23 @@ export function parseLessonSlotMinutes(text) {
     const start = h1 * 60 + m1;
     const end = h2 * 60 + m2;
     return end > start ? { start, end } : null;
+}
+/** Parses excursion range slots or open-ended start times ("afgang kl. 12:00") so half-day trips keep morning PE. */
+export function parseExcursionSlotMinutes(text) {
+    const range = parseLessonSlotMinutes(text);
+    if (range)
+        return range;
+    if (!text)
+        return null;
+    const m = EXCURSION_START_TIME_RE.exec(text);
+    if (!m?.[1] || !m[2])
+        return null;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    if (h > 23 || min > 59)
+        return null;
+    const start = h * 60 + min;
+    return { start, end: Math.max(start + 120, 16 * 60) };
 }
 /** True only when both slots exist and do not overlap (`endA <= startB || endB <= startA`). */
 export function areLessonSlotsDisjoint(a, b) {

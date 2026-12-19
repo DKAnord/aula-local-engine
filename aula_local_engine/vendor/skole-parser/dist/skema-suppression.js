@@ -1,5 +1,5 @@
 import { isDanishSchoolHoliday } from "./danish-holidays.js";
-import { areLessonSlotsDisjoint, parseLessonSlotMinutes, } from "./excursion-guards.js";
+import { areLessonSlotsDisjoint, parseExcursionSlotMinutes, parseLessonSlotMinutes, } from "./excursion-guards.js";
 import { actionMatchesChild, getIsoWeekForDate, isCancellationText, isCancelledTimetableLesson, isDayOffText, isExcursionText, } from "./skema-rules.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 const WEEK_NUM_RE = ubRegExp(String.raw `${UB_START}uge\s*(\d{1,2})${UB_END}`, "i");
@@ -59,27 +59,27 @@ export function isDateSuppressedForLesson(lesson, lessons, existingActions, opti
     const sameDateExcursionLessons = lessons.filter((l) => l.date === lesson.date &&
         actionMatchesChild(l.child, lesson.child) &&
         isLessonExcursion(l));
-    if (sameDateExcursionLessons.some((l) => !areLessonSlotsDisjoint(lessonSlot, parseLessonSlotMinutes(l.note) ?? parseLessonSlotMinutes(l.subject)))) {
-        return true;
-    }
-    const hasUnresolvedExistingExcursion = existingActions.some((action) => {
+    const sameDateExcursionActions = existingActions.filter((action) => {
         if (action.date !== lesson.date)
             return false;
         if (!actionMatchesChild(action.child, lesson.child))
             return false;
-        const text = `${action.title} ${action.quote}`;
-        if (action.type !== "tur" && !isExcursionText(text))
-            return false;
-        const actionSlot = parseLessonSlotMinutes(action.timePlace) ?? parseLessonSlotMinutes(text);
-        return !areLessonSlotsDisjoint(lessonSlot, actionSlot);
+        return (action.type === "tur" ||
+            isExcursionText(`${action.title} ${action.quote}`));
     });
-    if (hasUnresolvedExistingExcursion) {
+    const sameDateExcursionSlots = [
+        ...sameDateExcursionLessons.map((l) => parseExcursionSlotMinutes(l.note) ??
+            parseExcursionSlotMinutes(l.subject)),
+        ...sameDateExcursionActions.map((a) => parseExcursionSlotMinutes(a.timePlace) ??
+            parseExcursionSlotMinutes(`${a.title} ${a.quote}`)),
+    ];
+    if (sameDateExcursionSlots.some((slot) => !areLessonSlotsDisjoint(lessonSlot, slot))) {
         return true;
     }
     const hasExcursionDateBlock = options?.excursionDates?.some((b) => b.date === lesson.date && actionMatchesChild(b.child, lesson.child));
     if (hasExcursionDateBlock) {
-        const allDisjointFromLesson = sameDateExcursionLessons.length > 0 &&
-            sameDateExcursionLessons.every((l) => areLessonSlotsDisjoint(lessonSlot, parseLessonSlotMinutes(l.note) ?? parseLessonSlotMinutes(l.subject)));
+        const allDisjointFromLesson = sameDateExcursionSlots.length > 0 &&
+            sameDateExcursionSlots.every((slot) => areLessonSlotsDisjoint(lessonSlot, slot));
         if (!allDisjointFromLesson)
             return true;
     }

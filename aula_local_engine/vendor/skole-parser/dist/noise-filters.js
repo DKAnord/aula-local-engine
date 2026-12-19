@@ -9,6 +9,7 @@ import { normalizeSalutationKerning } from "./ocr-danish-repair.js";
 import { isBarePackingSectionHeading, isPackingSubbulletNoise, } from "./pdf-layout-normalize.js";
 import { isBioExcursionText, NON_PE_MOVEMENT_RE, PE_UGEPLAN_PRESENCE_RE, } from "./skema-rules.js";
 import { isStandingPolicyRule, isUnanchoredTripCancellation, } from "./standing-rule-guard.js";
+import { hasThemeDayOrClothingPrepCue } from "./themeday-and-prep-rules.js";
 import { UB_END, UB_START, ubRegExp, wordWrap } from "./unicode-boundary.js";
 export { ACTION_CUE_RE, BLANK_FORM_OCR_RE, COZY_NOISE_RE, DEFAULT_CALENDAR_LOOKAHEAD_DAYS, HARD_DEADLINE_RE, IN_SCHOOL_VISITOR_RE, isActionableCalendarEntry, isBarePhotoHeaderAction, isBarePhotoHeaderLine, isProceedsToClassFundOnly, isSaveTheDateMereInfo, isStandingPolicyRule, isWarmRecapLeadNoise, isWithinCalendarHorizon, MENU_DOC_RE, MENU_SHOP_ONLY_RE, OPTIONAL_FLYER_RE, PHOTO_EVENT_CUE_RE, ROUTINE_HOMEWORK_RE, TOPIC_SPLIT_RE, UNIT_PRICE_LINE_RE, };
 const BDAY_DAY_RE = wordWrap("mandag|tirsdag|onsdag|torsdag|fredag|lørdag|søndag|i\\s+morgen|næste\\s+uge");
@@ -72,9 +73,12 @@ export function isOnnxCandidateNoise(segment, meta) {
         isSharedChatterOrGovernanceNoise(trimmed) ||
         isUndatedCozyAnticipationNoise(trimmed, meta));
 }
-const hasActionCue = (t) => ACTION_CUE_RE.test(t) || hasAssignmentHandinCue(t) || isBioExcursionText(t);
+const hasActionCue = (t, hasInheritedDate = false) => ACTION_CUE_RE.test(t) ||
+    hasAssignmentHandinCue(t) ||
+    isBioExcursionText(t) ||
+    hasThemeDayOrClothingPrepCue(t, hasInheritedDate);
 /** Filters conversational chatter, in-school visitor FYIs, canteen prices, external flyers, and blank forms. */
-export function isNoiseSegment(segment) {
+export function isNoiseSegment(segment, context) {
     const trimmed = segment.trim();
     if (trimmed.length < 6 || isStandingPolicyRule(trimmed))
         return true;
@@ -101,7 +105,7 @@ export function isNoiseSegment(segment) {
     const cueTarget = isProceedsToClassFundOnly(trimmed)
         ? stripClassFundWords(baseCueTarget)
         : baseCueTarget;
-    const hasCue = hasActionCue(cueTarget);
+    const hasCue = hasActionCue(cueTarget, Boolean(context?.hasInheritedDate));
     if (MENU_DOC_RE.test(trimmed) && !hasCue && !HARD_DEADLINE_RE.test(trimmed))
         return true;
     if (!hasCue)
@@ -151,26 +155,20 @@ export function isLlmNoiseAction(action) {
         !hasAssignmentHandinCue(unquotedText)) {
         return true;
     }
-    const hasCue = hasActionCue(cueTarget);
-    if (MENU_DOC_RE.test(text) && !hasCue && !HARD_DEADLINE_RE.test(text))
-        return true;
-    if (LLM_BARE_SUBJECT_RE.test(action.title) &&
-        !hasCue &&
-        !HARD_DEADLINE_RE.test(text))
-        return true;
-    if ((LLM_ROUTINE_LESSON_RE.test(action.title) ||
-        LLM_ROUTINE_LESSON_RE.test(action.quote)) &&
+    const hasCue = hasActionCue(cueTarget, Boolean(action.date));
+    if (!hasCue &&
         !HARD_DEADLINE_RE.test(text) &&
-        !hasCue)
+        (MENU_DOC_RE.test(text) ||
+            LLM_BARE_SUBJECT_RE.test(action.title) ||
+            LLM_ROUTINE_LESSON_RE.test(action.title) ||
+            LLM_ROUTINE_LESSON_RE.test(action.quote) ||
+            LLM_ROUTINE_CLASSWORK_RE.test(action.title) ||
+            LLM_ROUTINE_CLASSWORK_RE.test(action.quote))) {
         return true;
+    }
     if (LLM_MUNICIPAL_INFO_RE.test(text) &&
         !HARD_DEADLINE_RE.test(text) &&
         !PAY_GUARD_RE.test(text))
-        return true;
-    if ((LLM_ROUTINE_CLASSWORK_RE.test(action.title) ||
-        LLM_ROUTINE_CLASSWORK_RE.test(action.quote)) &&
-        !hasCue &&
-        !HARD_DEADLINE_RE.test(text))
         return true;
     if (isRoutineHomeworkOnly(text) ||
         isParentQuestionNoise(action.quote) ||

@@ -140,7 +140,10 @@ export function extractHeuristicActions(rawText, options) {
             if (paraSawStandingRule && !isPhoto && !hasConcreteActionAnchor(seg)) {
                 continue;
             }
-            if (isNoiseSegment(seg))
+            if (isNoiseSegment(seg, {
+                hasInheritedDate: Boolean(inheritedDate &&
+                    (options.includePast || inheritedDate >= options.today)),
+            }))
                 continue;
             const deadline = extractDeadlineFromText(seg, anchorToday, anchorWeekStart, { rollForwardToday, allowRollForward: Boolean(rollForwardToday) });
             const baseType = classifyItemType(seg);
@@ -212,24 +215,18 @@ export function extractHeuristicActions(rawText, options) {
 export function triageMessageOrPost(params) {
     const combined = `${params.title}\n${params.bodyText}`.trim();
     const isMenu = MENU_DOC_RE.test(combined) && !MENU_SHOP_ONLY_RE.test(combined);
-    const bodyActions = extractHeuristicActions(params.bodyText, {
+    const extractOpts = {
         today: params.today,
         child: params.child,
         source: params.source ?? "post",
         weekStartIso: params.weekStartIso,
         subjectHint: params.title,
         publishedDateIso: params.publishedDateIso,
-    });
+    };
+    const bodyActions = extractHeuristicActions(params.bodyText, extractOpts);
     const actions = bodyActions.length > 0
         ? bodyActions
-        : filterRecapTitleEchoes(extractHeuristicActions(combined, {
-            today: params.today,
-            child: params.child,
-            source: params.source ?? "post",
-            weekStartIso: params.weekStartIso,
-            subjectHint: params.title,
-            publishedDateIso: params.publishedDateIso,
-        }), params.bodyText, params.title);
+        : filterRecapTitleEchoes(extractHeuristicActions(combined, extractOpts), params.bodyText, params.title);
     if (actions.length > 0) {
         const takeaway = actions
             .slice(0, 2)

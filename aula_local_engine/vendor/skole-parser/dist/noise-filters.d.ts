@@ -12,7 +12,9 @@ export declare function isOnnxCandidateNoise(segment: string, meta?: {
     skipShortCheck?: boolean;
 }): boolean;
 /** Filters conversational chatter, in-school visitor FYIs, canteen prices, external flyers, and blank forms. */
-export declare function isNoiseSegment(segment: string): boolean;
+export declare function isNoiseSegment(segment: string, context?: {
+    hasInheritedDate?: boolean;
+}): boolean;
 /** Identifies third-party external community bulletin posts ("Information udefra" / external offers). */
 export declare function isExternalFlyerGroups(groups: string[]): boolean;
 /** True when `text` retains a concrete non-fund action or excursion cue after stripping proceeds-only fund mentions. */
