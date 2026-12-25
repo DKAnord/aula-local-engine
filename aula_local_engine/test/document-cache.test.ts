@@ -173,4 +173,42 @@ describe("DocumentExtractionCache & LocalDocumentExtractor LRU bounds", () => {
     expect(hit.cacheHit).toBe(true);
     expect(attempts).toBe(2);
   });
+
+  it("isolates extraction cache keys by extraction mode (text/plain vs text/html)", async () => {
+    const htmlBytes = Buffer.from(
+      "<p>Husk gummist&oslash;vler fredag d. 4/12.</p>",
+      "utf8",
+    );
+    expect(buildExtractionCacheKey(htmlBytes, true, "html")).not.toBe(
+      buildExtractionCacheKey(htmlBytes, true, "plain_text"),
+    );
+    expect(buildExtractionCacheKey(htmlBytes, false)).toMatch(
+      /^[0-9a-f]{64}:0$/,
+    );
+
+    const extractor = new LocalDocumentExtractor(false, 1);
+    const plainRes = await extractor.extractText(
+      htmlBytes,
+      "text/plain",
+      "doc.txt",
+    );
+    expect(plainRes.cacheHit).toBe(false);
+    expect(plainRes.text).toContain("&oslash;");
+
+    const htmlRes = await extractor.extractText(
+      htmlBytes,
+      "text/html",
+      "doc.html",
+    );
+    expect(htmlRes.cacheHit).toBe(false);
+    expect(htmlRes.text).toBe("Husk gummistøvler fredag d. 4/12.");
+
+    const htmlHit = await extractor.extractText(
+      htmlBytes,
+      "text/html; charset=utf-8",
+      "doc",
+    );
+    expect(htmlHit.cacheHit).toBe(true);
+    expect(htmlHit.text).toBe("Husk gummistøvler fredag d. 4/12.");
+  });
 });

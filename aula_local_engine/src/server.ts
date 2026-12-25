@@ -30,9 +30,13 @@ import type {
 const ENGINE_VERSION = loadEngineVersion();
 
 export function createEngineServer(config: EngineConfig): Server {
+  const ocrMaxConcurrency = Math.max(
+    1,
+    Math.min(4, Math.floor(config.ocrMaxConcurrency) || 1),
+  );
   const docExtractor = new LocalDocumentExtractor(
     config.enableOcr,
-    config.ocrMaxConcurrency,
+    ocrMaxConcurrency,
   );
   const onnxRunner = new OnnxGateRunner(
     config.modelsDir,
@@ -76,7 +80,7 @@ export function createEngineServer(config: EngineConfig): Server {
             enabled: config.enableOcr,
             available: ocrProbe.available,
             languages: ocrProbe.languages,
-            maxConcurrency: config.ocrMaxConcurrency,
+            maxConcurrency: ocrMaxConcurrency,
           },
           onnxGate: onnxRunner.getStatus(),
           metrics: { ...metrics },

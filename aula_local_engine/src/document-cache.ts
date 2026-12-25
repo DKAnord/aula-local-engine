@@ -24,9 +24,12 @@ interface CacheEntry {
 export function buildExtractionCacheKey(
   buffer: Buffer,
   ocrEnabled: boolean,
+  mode?: string,
 ): string {
   const digest = createHash("sha256").update(buffer).digest("hex");
-  return `${digest}:${ocrEnabled ? "1" : "0"}`;
+  return mode
+    ? `${digest}:${ocrEnabled ? "1" : "0"}:${mode}`
+    : `${digest}:${ocrEnabled ? "1" : "0"}`;
 }
 
 export function shouldCacheExtraction(result: DocumentTextResult): boolean {
