@@ -149,6 +149,12 @@ export interface ParseDocumentRequest {
   useOnnxGate?: boolean;
 }
 
+export interface EngineMetrics {
+  requests: number;
+  ocrJobs: number;
+  cacheHits: number;
+}
+
 export interface HealthResponse {
   ok: true;
   engine: "aula-local-engine";
@@ -167,4 +173,5 @@ export interface HealthResponse {
     modelId: string | null;
     error: string | null;
   };
+  metrics: EngineMetrics;
 }

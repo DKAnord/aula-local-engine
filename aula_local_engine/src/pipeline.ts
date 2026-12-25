@@ -1,19 +1,14 @@
 import {
-  cleanDanishLessonSubject,
-  consolidateTimetableLessons,
-  diffDaysIso,
   type ExtractedAction,
   formatDanishActiveDayLabel,
   formatPickedUpShort,
   getMondayOfIsoWeekUtc,
   hashContent,
   isWeekendRollover,
-  MENU_DOC_RE,
   normalizeOcrText,
   reconcileFamilyAulaPlan,
   resolveNextSchoolDayIso,
   shouldFlipToTomorrow,
-  TIMETABLE_GEAR_RULES,
   type TimedTimetableLesson,
   type TimetableLesson,
   type UgeplanDocLike,
@@ -28,6 +23,14 @@ import {
   resolveTextOrHtml,
   runParseTextPipeline,
 } from "./pipeline-helpers.js";
+import {
+  collectChildTimetableLessons,
+  filterChildGearFallbacks,
+  isSafeObjectKey,
+  isValidIsoDate,
+  shouldAllowPostOrMessageOnnxRescue,
+  UGEBREV_SUBJECT_RE,
+} from "./reconcile-helpers.js";
 import type {
   ChildViewState,
   PostSummary,
@@ -35,66 +38,12 @@ import type {
   ReconcileResponse,
 } from "./types.js";
 
-export { getParserVersion, runParseTextPipeline };
-
-const UGEBREV_SUBJECT_RE = /^(?:ugebrev|ugeplan|nyhedsbrev)/i;
-const MAX_ONNX_RESCUE_AGE_DAYS = 21;
-const MIN_ONNX_RESCUE_BODY_CHARS = 15;
-const FORBIDDEN_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-export function isSafeObjectKey(v: unknown): v is string {
-  return typeof v === "string" && v.length > 0 && !FORBIDDEN_OBJECT_KEYS.has(v);
-}
-
-export function isValidIsoDate(v: unknown): v is string {
-  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
-  const year = Number.parseInt(v.slice(0, 4), 10);
-  const month = Number.parseInt(v.slice(5, 7), 10);
-  const day = Number.parseInt(v.slice(8, 10), 10);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const d = new Date(Date.UTC(year, month - 1, day));
-  return (
-    d.getUTCFullYear() === year &&
-    d.getUTCMonth() === month - 1 &&
-    d.getUTCDate() === day
-  );
-}
-
-const GEAR_RULE_TITLE_TO_ID = new Map<string, string>();
-for (const rule of TIMETABLE_GEAR_RULES) {
-  GEAR_RULE_TITLE_TO_ID.set(rule.title, rule.id);
-  GEAR_RULE_TITLE_TO_ID.set(
-    rule.title.replace("(fra skema)", "(fra ugeplan)"),
-    rule.id,
-  );
-}
-
-function isOlderThanDays(
-  pubIso: string | undefined,
-  todayIso: string,
-  maxDays: number,
-): boolean {
-  if (!pubIso || !/^\d{4}-\d{2}-\d{2}$/.test(pubIso)) return false;
-  try {
-    return diffDaysIso(todayIso, pubIso) > maxDays;
-  } catch {
-    return false;
-  }
-}
-
-function shouldAllowPostOrMessageOnnxRescue(params: {
-  title: string;
-  bodyText: string;
-  pubDate?: string;
-  today: string;
-}): boolean {
-  if (params.bodyText.trim().length < MIN_ONNX_RESCUE_BODY_CHARS) return false;
-  if (MENU_DOC_RE.test(`${params.title}\n${params.bodyText}`)) return false;
-  if (isOlderThanDays(params.pubDate, params.today, MAX_ONNX_RESCUE_AGE_DAYS)) {
-    return false;
-  }
-  return true;
-}
+export {
+  getParserVersion,
+  isSafeObjectKey,
+  isValidIsoDate,
+  runParseTextPipeline,
+};
 
 export async function runReconcilePipeline(
   req: ReconcileRequest,
@@ -168,47 +117,12 @@ export async function runReconcilePipeline(
       );
     }
 
-    const rawByDate = new Map<string, TimedTimetableLesson[]>();
-    for (const lesson of child.timetableLessons ?? []) {
-      if (
-        !lesson ||
-        typeof lesson !== "object" ||
-        !isSafeObjectKey(lesson.date) ||
-        !isValidIsoDate(lesson.date) ||
-        typeof lesson.subject !== "string"
-      ) {
-        continue;
-      }
-      const bucket = rawByDate.get(lesson.date) ?? [];
-      bucket.push({
-        subject: lesson.subject,
-        start: lesson.start ?? null,
-        end: lesson.end ?? null,
-        note: lesson.note ?? null,
-      });
-      rawByDate.set(lesson.date, bucket);
-    }
-    for (const [dateIso, rawLessons] of rawByDate.entries()) {
-      const consolidated = consolidateTimetableLessons(rawLessons);
-      if (consolidated.length === 0) continue;
-      let dateBucket = lessonsByDate[dateIso];
-      if (!dateBucket) {
-        dateBucket = Object.create(null) as Record<
-          string,
-          TimedTimetableLesson[]
-        >;
-        lessonsByDate[dateIso] = dateBucket;
-      }
-      dateBucket[child.name] = consolidated;
-      for (const item of consolidated) {
-        calendarLessons.push({
-          child: child.name,
-          date: dateIso,
-          subject: cleanDanishLessonSubject(item.subject),
-          ...(item.note ? { note: item.note } : {}),
-        });
-      }
-    }
+    collectChildTimetableLessons(
+      child.name,
+      child.timetableLessons,
+      lessonsByDate,
+      calendarLessons,
+    );
 
     for (const wp of child.weekPlans ?? []) {
       const plainText = resolveTextOrHtml(wp.text, wp.html);
@@ -278,20 +192,21 @@ export async function runReconcilePipeline(
         att.isOcr ? normalizeOcrText(att.text) : att.text.trim(),
       )
       .filter(Boolean);
-    const combined = [item.title, bodyText, ...attBlocks]
+    const itemBodyWithAtts = [bodyText, ...attBlocks]
       .filter(Boolean)
       .join("\n\n");
+    const combined = [item.title, itemBodyWithAtts].filter(Boolean).join("\n\n");
     const pubDate = item.publishedAt?.slice(0, 10);
-    const sourceKey =
-      item.kind === "message" ? `th:${item.id}` : `post:${item.id}`;
+    const isMessage = item.kind === "message";
+    const sourceKey = isMessage ? `th:${item.id}` : `post:${item.id}`;
 
-    if (item.kind === "message") {
+    if (isMessage) {
       reconcileThreads.push({
         threadId: item.id,
         ...(item.child ? { childName: item.child } : {}),
         ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
         subject: item.title,
-        bodyText: [bodyText, ...attBlocks].filter(Boolean).join("\n\n"),
+        bodyText: itemBodyWithAtts,
       });
     } else {
       reconcilePosts.push({
@@ -299,12 +214,10 @@ export async function runReconcilePipeline(
         ...(item.child ? { childName: item.child } : {}),
         ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
         title: item.title,
-        bodyText: [bodyText, ...attBlocks].filter(Boolean).join("\n\n"),
+        bodyText: itemBodyWithAtts,
       });
     }
 
-    const isMessage = item.kind === "message";
-    const itemBodyWithAtts = [bodyText, ...attBlocks].filter(Boolean).join("\n\n");
     const itemSubjectHint =
       isMessage && UGEBREV_SUBJECT_RE.test(item.title)
         ? undefined
@@ -392,16 +305,11 @@ export async function runReconcilePipeline(
   });
 
   const fallbackIds = new Set(reconciled.fallbacks.map((f) => f.id));
-  const filteredActions =
-    childGearRules.size === 0
-      ? reconciled.actions
-      : reconciled.actions.filter((a) => {
-          if (!fallbackIds.has(a.id) || !a.child) return true;
-          const allowedRules = childGearRules.get(a.child.trim().toLowerCase());
-          if (!allowedRules) return true;
-          const ruleId = GEAR_RULE_TITLE_TO_ID.get(a.title);
-          return !ruleId || allowedRules.has(ruleId);
-        });
+  const filteredActions = filterChildGearFallbacks(
+    reconciled.actions,
+    fallbackIds,
+    childGearRules,
+  );
 
   const enriched = enrichActions(
     filteredActions,

@@ -1,227 +1,33 @@
-import { readFileSync } from "node:fs";
-import {
-  createServer,
-  type IncomingMessage,
-  type Server,
-  type ServerResponse,
-} from "node:http";
-import { dirname, join } from "node:path";
+import { createServer, type Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import { LocalDocumentExtractor } from "./document-ocr.js";
 import { OnnxGateRunner } from "./onnx-gate.js";
 import {
   getParserVersion,
-  isSafeObjectKey,
-  isValidIsoDate,
   runParseTextPipeline,
   runReconcilePipeline,
 } from "./pipeline.js";
+import {
+  decodeStrictBase64,
+  isValidParseDocumentBody,
+  isValidParseTextBody,
+  LOG_RANK,
+  loadConfigFromEnv,
+  loadEngineVersion,
+  readJsonBody,
+  sendJson,
+  validateReconcileBody,
+} from "./server-helpers.js";
 import type {
   EngineConfig,
+  EngineMetrics,
   HealthResponse,
   ParseDocumentRequest,
   ParseTextRequest,
   ReconcileRequest,
 } from "./types.js";
 
-function loadEngineVersion(): string {
-  try {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const pkg = JSON.parse(
-      readFileSync(join(here, "..", "package.json"), "utf8"),
-    ) as { version?: string };
-    return typeof pkg.version === "string" && pkg.version.trim()
-      ? pkg.version.trim()
-      : "0.0.0";
-  } catch {
-    return "0.0.0";
-  }
-}
-
 const ENGINE_VERSION = loadEngineVersion();
-const MAX_BODY_BYTES = 16 * 1024 * 1024; // 16 MB for base64 PDFs/images
-const VALID_TEXT_SOURCES = new Set(["prose", "post", "photo", "calendar"]);
-
-function isOptionalString(v: unknown): v is string | undefined {
-  return v === undefined || typeof v === "string";
-}
-
-function isOptionalBoolean(v: unknown): v is boolean | undefined {
-  return v === undefined || typeof v === "boolean";
-}
-
-function validatePostItems(items: unknown, field: string): string | null {
-  if (items === undefined) return null;
-  if (!Array.isArray(items)) return `${field} must be an array`;
-  for (const item of items) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      return `${field} items must be objects`;
-    }
-    const obj = item as Record<string, unknown>;
-    if (
-      typeof obj.id !== "string" ||
-      typeof obj.title !== "string" ||
-      !isOptionalString(obj.text) ||
-      !isOptionalString(obj.html) ||
-      !isOptionalString(obj.child) ||
-      !isOptionalString(obj.publishedAt)
-    ) {
-      return `Invalid field types in ${field} item`;
-    }
-  }
-  return null;
-}
-
-function validateReconcileBody(body: Record<string, unknown>): string | null {
-  if (!isValidIsoDate(body.today) || !Array.isArray(body.children)) {
-    return "Required fields: today (YYYY-MM-DD) and children[]";
-  }
-  for (const child of body.children) {
-    if (!child || typeof child !== "object" || Array.isArray(child)) {
-      return "Each entry in children[] must be an object";
-    }
-    const c = child as Record<string, unknown>;
-    if (!isSafeObjectKey(c.name)) {
-      return "Each child must have a valid string name";
-    }
-    if (c.weekPlans !== undefined) {
-      if (!Array.isArray(c.weekPlans)) return "child.weekPlans must be an array";
-      for (const wp of c.weekPlans) {
-        if (!wp || typeof wp !== "object" || Array.isArray(wp)) {
-          return "child.weekPlans entries must be objects";
-        }
-        const w = wp as Record<string, unknown>;
-        if (
-          !isOptionalString(w.text) ||
-          !isOptionalString(w.html) ||
-          !isOptionalString(w.isoWeek) ||
-          !isOptionalString(w.provider)
-        ) {
-          return "Invalid field types in child.weekPlans";
-        }
-      }
-    }
-    if (c.timetableLessons !== undefined && !Array.isArray(c.timetableLessons)) {
-      return "child.timetableLessons must be an array";
-    }
-  }
-  const postsErr = validatePostItems(body.posts, "posts");
-  if (postsErr) return postsErr;
-  const msgsErr = validatePostItems(body.messages, "messages");
-  if (msgsErr) return msgsErr;
-  if (body.notes !== undefined) {
-    if (!Array.isArray(body.notes)) return "notes must be an array";
-    for (const note of body.notes) {
-      if (!note || typeof note !== "object" || Array.isArray(note)) {
-        return "notes entries must be objects";
-      }
-      const n = note as Record<string, unknown>;
-      if (
-        typeof n.id !== "string" ||
-        typeof n.text !== "string" ||
-        !isOptionalString(n.title) ||
-        !isOptionalString(n.child) ||
-        !isOptionalString(n.publishedAt)
-      ) {
-        return "Invalid field types in notes";
-      }
-    }
-  }
-  return null;
-}
-
-const LOG_RANK: Record<EngineConfig["logLevel"], number> = {
-  error: 0,
-  warn: 1,
-  info: 2,
-  debug: 3,
-};
-
-function loadConfigFromEnv(): EngineConfig {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const rawLevel = (process.env.LOG_LEVEL ?? "info").toLowerCase();
-  const logLevel: EngineConfig["logLevel"] =
-    rawLevel === "error" ||
-    rawLevel === "warn" ||
-    rawLevel === "info" ||
-    rawLevel === "debug"
-      ? rawLevel
-      : "info";
-
-  return {
-    port: Number.parseInt(process.env.PORT ?? "8787", 10) || 8787,
-    host: process.env.HOST ?? "0.0.0.0",
-    enableOcr: (process.env.ENABLE_OCR ?? "true").toLowerCase() !== "false",
-    enableOnnxGate:
-      (process.env.ENABLE_ONNX_GATE ?? "false").toLowerCase() === "true",
-    ocrMaxConcurrency:
-      Number.parseInt(process.env.OCR_MAX_CONCURRENCY ?? "1", 10) || 1,
-    modelsDir: process.env.MODELS_DIR ?? join(here, "..", "models"),
-    ...(process.env.MODEL_FILE_PATH
-      ? { modelFilePath: process.env.MODEL_FILE_PATH }
-      : {}),
-    logLevel,
-  };
-}
-
-function sendJson(
-  res: ServerResponse,
-  status: number,
-  payload: unknown,
-  extraHeaders?: Record<string, string>,
-): void {
-  const body = JSON.stringify(payload);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(body),
-    ...(extraHeaders ?? {}),
-  });
-  res.end(body);
-}
-
-async function readJsonBody(
-  req: IncomingMessage,
-): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    total += buf.length;
-    if (total > MAX_BODY_BYTES) {
-      throw Object.assign(new Error("Payload too large"), { statusCode: 413 });
-    }
-    chunks.push(buf);
-  }
-  const raw = Buffer.concat(chunks).toString("utf8");
-  if (!raw.trim()) return {};
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw Object.assign(new Error("Invalid JSON body"), { statusCode: 400 });
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw Object.assign(new Error("JSON body must be an object"), {
-      statusCode: 400,
-    });
-  }
-  return parsed as Record<string, unknown>;
-}
-
-function decodeStrictBase64(raw: string): Buffer | null {
-  const cleaned = raw.replace(/\s+/g, "");
-  if (
-    !cleaned ||
-    cleaned.length % 4 !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-      cleaned,
-    )
-  ) {
-    return null;
-  }
-  const buf = Buffer.from(cleaned, "base64");
-  return buf.length > 0 ? buf : null;
-}
 
 export function createEngineServer(config: EngineConfig): Server {
   const docExtractor = new LocalDocumentExtractor(
@@ -233,6 +39,11 @@ export function createEngineServer(config: EngineConfig): Server {
     config.enableOnnxGate,
     config.modelFilePath,
   );
+  const metrics: EngineMetrics = {
+    requests: 0,
+    ocrJobs: 0,
+    cacheHits: 0,
+  };
 
   const log = (
     level: EngineConfig["logLevel"],
@@ -268,12 +79,14 @@ export function createEngineServer(config: EngineConfig): Server {
             maxConcurrency: config.ocrMaxConcurrency,
           },
           onnxGate: onnxRunner.getStatus(),
+          metrics: { ...metrics },
         };
         sendJson(res, 200, payload);
         return;
       }
 
       if (method === "POST" && urlPath === "/v1/reconcile") {
+        metrics.requests += 1;
         const body = await readJsonBody(req);
         const reconcileErr = validateReconcileBody(body);
         if (reconcileErr) {
@@ -300,21 +113,9 @@ export function createEngineServer(config: EngineConfig): Server {
       }
 
       if (method === "POST" && urlPath === "/v1/parse/text") {
+        metrics.requests += 1;
         const body = await readJsonBody(req);
-        if (
-          !isValidIsoDate(body.today) ||
-          !isOptionalString(body.text) ||
-          !isOptionalString(body.html) ||
-          !isOptionalString(body.child) ||
-          !isOptionalString(body.publishedDateIso) ||
-          !isOptionalString(body.subjectHint) ||
-          !isOptionalBoolean(body.normalizeOcr) ||
-          !isOptionalBoolean(body.useOnnxGate) ||
-          (body.source !== undefined &&
-            (typeof body.source !== "string" ||
-              !VALID_TEXT_SOURCES.has(body.source))) ||
-          (!body.text && !body.html)
-        ) {
+        if (!isValidParseTextBody(body)) {
           sendJson(res, 400, {
             ok: false,
             error: "Required fields: today (YYYY-MM-DD) and string text or html",
@@ -336,18 +137,9 @@ export function createEngineServer(config: EngineConfig): Server {
       }
 
       if (method === "POST" && urlPath === "/v1/parse/document") {
+        metrics.requests += 1;
         const body = await readJsonBody(req);
-        if (
-          !isValidIsoDate(body.today) ||
-          typeof body.contentBase64 !== "string" ||
-          !body.contentBase64 ||
-          !isOptionalString(body.filename) ||
-          !isOptionalString(body.mimeType) ||
-          !isOptionalString(body.child) ||
-          !isOptionalString(body.publishedDateIso) ||
-          !isOptionalString(body.subjectHint) ||
-          !isOptionalBoolean(body.useOnnxGate)
-        ) {
+        if (!isValidParseDocumentBody(body)) {
           sendJson(res, 400, {
             ok: false,
             error:
@@ -373,6 +165,11 @@ export function createEngineServer(config: EngineConfig): Server {
           typedDoc.mimeType ?? "application/octet-stream",
           typedDoc.filename ?? "document",
         );
+        if (extracted.cacheHit) {
+          metrics.cacheHits += 1;
+        } else if (extracted.ocrUsed) {
+          metrics.ocrJobs += 1;
+        }
         const parsed = extracted.text
           ? await runParseTextPipeline(
               {
@@ -407,6 +204,7 @@ export function createEngineServer(config: EngineConfig): Server {
         log("info", "parse_document_complete", {
           method: extracted.method,
           ocrUsed: extracted.ocrUsed,
+          cacheHit: extracted.cacheHit,
           pages: extracted.pagesProcessed,
           actions: parsed.actions.length,
           elapsedMs,
@@ -417,6 +215,7 @@ export function createEngineServer(config: EngineConfig): Server {
           extraction: {
             method: extracted.method,
             ocrUsed: extracted.ocrUsed,
+            cacheHit: extracted.cacheHit,
             pagesProcessed: extracted.pagesProcessed,
             textLength: extracted.text.length,
             ...(extracted.warning ? { warning: extracted.warning } : {}),
@@ -442,7 +241,12 @@ export function createEngineServer(config: EngineConfig): Server {
       const rawMessage = err instanceof Error ? err.message : "Internal error";
       const clientMessage =
         status >= 500 && status !== 503 ? "Internal server error" : rawMessage;
-      log("error", "request_error", { method, urlPath, status, message: rawMessage });
+      log("error", "request_error", {
+        method,
+        urlPath,
+        status,
+        message: rawMessage,
+      });
       if (status === 413) {
         req.pause();
         sendJson(
@@ -462,8 +266,7 @@ export function createEngineServer(config: EngineConfig): Server {
 }
 
 const isMain =
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === process.argv[1];
+  process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 
 if (isMain) {
   const cfg = loadConfigFromEnv();

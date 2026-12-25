@@ -50,6 +50,7 @@ describe("LocalDocumentExtractor", () => {
       method: "plain_text",
       ocrUsed: false,
       pagesProcessed: 1,
+      cacheHit: false,
     });
   });
 
@@ -78,6 +79,7 @@ describe("LocalDocumentExtractor", () => {
       method: "image_ocr",
       ocrUsed: false,
       pagesProcessed: 0,
+      cacheHit: false,
       warning: "ocr_disabled",
     });
   });
@@ -218,6 +220,7 @@ describe("LocalDocumentExtractor", () => {
       method: "plain_text",
       ocrUsed: false,
       pagesProcessed: 1,
+      cacheHit: false,
     });
 
     const seenPaths: string[] = [];
@@ -314,6 +317,7 @@ describe("LocalDocumentExtractor", () => {
       method: "pdf_text",
       ocrUsed: false,
       pagesProcessed: 1,
+      cacheHit: false,
     });
   });
 
