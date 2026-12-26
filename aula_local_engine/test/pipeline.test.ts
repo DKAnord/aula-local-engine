@@ -294,4 +294,44 @@ describe("runReconcilePipeline (zero-cloud local engine)", () => {
     ]);
     expect(res.husk.some((a) => /idræt/i.test(a.title))).toBe(true);
   });
+
+  it("defaults omitted message kind to 'message' and degrades malformed publishedAt safely", async () => {
+    const res = await runReconcilePipeline(
+      {
+        today: "2026-12-01",
+        children: [{ name: "Emil", institutionType: "school" }],
+        messages: [
+          {
+            id: "m-1",
+            child: "Emil",
+            publishedAt: "not-an-iso-date",
+            title: "Besked",
+            text: "Husk svømmetøj onsdag d. 2/12.",
+          } as unknown as {
+            id: string;
+            kind: "message";
+            child: string;
+            publishedAt: string;
+            title: string;
+            text: string;
+          },
+        ],
+        notes: [
+          {
+            id: "n-1",
+            child: "Emil",
+            publishedAt: "30/02/2026",
+            text: "Husk madpakke torsdag d. 3/12.",
+          },
+        ],
+      },
+      null,
+      false,
+    );
+
+    expect(res.ok).toBe(true);
+    expect(res.postSummaries[0]?.kind).toBe("message");
+    expect(res.actions.some((a) => a.sourceKey === "th:m-1")).toBe(true);
+    expect(res.actions.some((a) => a.sourceKey === "manual:n-1")).toBe(true);
+  });
 });

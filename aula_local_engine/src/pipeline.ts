@@ -168,7 +168,16 @@ export async function runReconcilePipeline(
     }
   }
 
-  const allPosts = [...(req.posts ?? []), ...(req.messages ?? [])];
+  const allPosts = [
+    ...(req.posts ?? []).map((p) => ({
+      ...p,
+      kind: p.kind ?? ("post" as const),
+    })),
+    ...(req.messages ?? []).map((m) => ({
+      ...m,
+      kind: m.kind ?? ("message" as const),
+    })),
+  ];
   const postSummaries: PostSummary[] = [];
   const reconcilePosts: Array<{
     postId: string;
@@ -196,7 +205,8 @@ export async function runReconcilePipeline(
       .filter(Boolean)
       .join("\n\n");
     const combined = [item.title, itemBodyWithAtts].filter(Boolean).join("\n\n");
-    const pubDate = item.publishedAt?.slice(0, 10);
+    const rawPubDate = item.publishedAt?.slice(0, 10);
+    const pubDate = isValidIsoDate(rawPubDate) ? rawPubDate : undefined;
     const isMessage = item.kind === "message";
     const sourceKey = isMessage ? `th:${item.id}` : `post:${item.id}`;
 
@@ -267,6 +277,10 @@ export async function runReconcilePipeline(
 
   for (const note of req.notes ?? []) {
     const cleanText = note.isOcr ? normalizeOcrText(note.text) : note.text;
+    const rawNotePubDate = note.publishedAt?.slice(0, 10);
+    const notePubDate = isValidIsoDate(rawNotePubDate)
+      ? rawNotePubDate
+      : undefined;
     const res = await extractWithOptionalOnnx(
       cleanText,
       {
@@ -274,9 +288,7 @@ export async function runReconcilePipeline(
         ...(note.child ? { child: note.child } : {}),
         source: note.isOcr ? "photo" : "prose",
         ...(note.title ? { subjectHint: note.title } : {}),
-        ...(note.publishedAt
-          ? { publishedDateIso: note.publishedAt.slice(0, 10) }
-          : {}),
+        ...(notePubDate ? { publishedDateIso: notePubDate } : {}),
         ...(note.isOcr ? { normalizeOcr: true } : {}),
       },
       onnxRunner,

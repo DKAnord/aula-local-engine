@@ -363,4 +363,161 @@ describe("aula-local-engine HTTP server", () => {
     });
     expect(badPostTitle.status).toBe(400);
   });
+
+  it("returns HTTP 400 for invalid publishedDateIso and malformed reconcile options/attachments", async () => {
+    for (const badPub of ["2026-02-30", "12/12/2026"]) {
+      const textRes = await fetch(`${baseUrl}/v1/parse/text`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          today: "2026-12-01",
+          text: "Husk madpakke",
+          publishedDateIso: badPub,
+        }),
+      });
+      expect(textRes.status, `parse/text publishedDateIso=${badPub}`).toBe(400);
+
+      const docRes = await fetch(`${baseUrl}/v1/parse/document`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          today: "2026-12-01",
+          filename: "note.txt",
+          mimeType: "text/plain",
+          contentBase64: Buffer.from("Husk madpakke", "utf8").toString("base64"),
+          publishedDateIso: badPub,
+        }),
+      });
+      expect(docRes.status, `parse/document publishedDateIso=${badPub}`).toBe(400);
+    }
+
+    const malformedPayloads: Array<{ label: string; body: Record<string, unknown> }> = [
+      {
+        label: "non-array attachmentTexts",
+        body: {
+          today: "2026-12-01",
+          children: [{ name: "Alma" }],
+          posts: [{ id: "1", title: "Hej", attachmentTexts: "bad" }],
+        },
+      },
+      {
+        label: "invalid attachmentTexts entry",
+        body: {
+          today: "2026-12-01",
+          children: [{ name: "Alma" }],
+          posts: [{ id: "1", title: "Hej", attachmentTexts: [{ text: 123 }] }],
+        },
+      },
+      {
+        label: "numeric presenceState",
+        body: {
+          today: "2026-12-01",
+          children: [{ name: "Alma", presenceState: 42 }],
+        },
+      },
+      {
+        label: "non-array checkedOutStates",
+        body: {
+          today: "2026-12-01",
+          checkedOutStates: "Hentet",
+          children: [{ name: "Alma" }],
+        },
+      },
+      {
+        label: "invalid post kind",
+        body: {
+          today: "2026-12-01",
+          children: [{ name: "Alma" }],
+          posts: [{ id: "1", kind: "invalid", title: "Hej" }],
+        },
+      },
+      {
+        label: "non-boolean note.isOcr",
+        body: {
+          today: "2026-12-01",
+          children: [{ name: "Alma" }],
+          notes: [{ id: "n1", text: "Husk madpakke", isOcr: "yes" }],
+        },
+      },
+      {
+        label: "invalid weekPlan weekKey",
+        body: {
+          today: "2026-12-01",
+          children: [
+            {
+              name: "Alma",
+              weekPlans: [{ weekKey: "sidste_uge", text: "Hej" }],
+            },
+          ],
+        },
+      },
+    ];
+
+    for (const tc of malformedPayloads) {
+      const res = await fetch(`${baseUrl}/v1/reconcile`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(tc.body),
+      });
+      expect(res.status, tc.label).toBe(400);
+    }
+  });
+
+  it("handles non-ISO publishedAt in /v1/reconcile gracefully without crashing", async () => {
+    const res = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        children: [{ name: "Alma", presenceState: null, pickedUpBy: null }],
+        posts: [
+          {
+            id: "bad-pub",
+            kind: "post",
+            child: "Alma",
+            publishedAt: "12/12/2026",
+            title: "Aflysning",
+            text: "Idræt er aflyst i morgen.",
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { ok: boolean };
+    expect(data.ok).toBe(true);
+  });
+
+  it("clamps out-of-range ocrMaxConcurrency on GET /health", async () => {
+    for (const [configured, expected] of [
+      [99, 4],
+      [0, 1],
+    ] as const) {
+      const srv = createEngineServer({
+        port: 0,
+        host: "127.0.0.1",
+        enableOcr: false,
+        enableOnnxGate: false,
+        ocrMaxConcurrency: configured,
+        modelsDir: join(HERE, "..", "models"),
+        logLevel: "error",
+      });
+      await new Promise<void>((resolve) => {
+        srv.listen(0, "127.0.0.1", () => resolve());
+      });
+      try {
+        const addr = srv.address() as AddressInfo;
+        const res = await fetch(`http://127.0.0.1:${addr.port}/health`);
+        expect(res.status).toBe(200);
+        const data = (await res.json()) as {
+          ocr: { maxConcurrency: number };
+        };
+        expect(data.ocr.maxConcurrency).toBe(expected);
+      } finally {
+        await new Promise<void>((resolve) => {
+          srv.close(() => resolve());
+          srv.closeIdleConnections();
+        });
+      }
+    }
+  });
 });

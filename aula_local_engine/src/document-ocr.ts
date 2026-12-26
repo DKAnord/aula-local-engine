@@ -44,6 +44,13 @@ export {
   sniffDocumentType,
 };
 
+type ExtractionTarget =
+  | { mode: "html" }
+  | { mode: "plain_text" }
+  | { mode: "pdf" }
+  | { mode: "unsupported" }
+  | { mode: "image"; imgExt: string };
+
 const execFileAsync = promisify(execFile);
 
 export class LocalDocumentExtractor {
@@ -101,24 +108,76 @@ export class LocalDocumentExtractor {
     mimeType: string,
     filename: string,
   ): Promise<DocumentTextResult> {
-    const cacheKey = buildExtractionCacheKey(buffer, this.enableOcr);
+    const target = this.resolveExtractionTarget(buffer, mimeType, filename);
+    if (target.mode === "unsupported") {
+      const ext = extname(filename || "").toLowerCase();
+      return {
+        text: "",
+        method: "unsupported",
+        ocrUsed: false,
+        pagesProcessed: 0,
+        cacheHit: false,
+        warning: `Unsupported mime/ext: ${mimeType || ext}`,
+      };
+    }
+    const cacheKey = buildExtractionCacheKey(
+      buffer,
+      this.enableOcr,
+      target.mode,
+    );
     const cached = this.cache.get(cacheKey);
     if (cached) return cached;
 
-    const fresh = await this.extractUncached(buffer, mimeType, filename);
+    const fresh = await this.extractByTarget(buffer, target);
     this.cache.set(cacheKey, fresh);
     return fresh;
   }
 
-  private async extractUncached(
+  private resolveExtractionTarget(
     buffer: Buffer,
     mimeType: string,
     filename: string,
-  ): Promise<DocumentTextResult> {
+  ): ExtractionTarget {
     const baseMime = normalizeMimeType(mimeType);
     const ext = extname(filename || "").toLowerCase();
 
     if (baseMime === "text/html" || ext === ".html" || ext === ".htm") {
+      return { mode: "html" };
+    }
+
+    if (baseMime.startsWith("text/") || ext === ".txt") {
+      return { mode: "plain_text" };
+    }
+
+    if (baseMime === "application/pdf" || ext === ".pdf") {
+      return { mode: "pdf" };
+    }
+
+    if (baseMime.startsWith("image/") || IMAGE_EXTS.has(ext)) {
+      const imgExt = IMAGE_EXTS.has(ext)
+        ? ext
+        : (IMAGE_MIME_TO_EXT[baseMime] ?? ".png");
+      return { mode: "image", imgExt };
+    }
+
+    if (baseMime === "" || baseMime === "application/octet-stream") {
+      const sniffed = sniffDocumentType(buffer);
+      if (sniffed?.kind === "pdf") {
+        return { mode: "pdf" };
+      }
+      if (sniffed?.kind === "image") {
+        return { mode: "image", imgExt: sniffed.ext };
+      }
+    }
+
+    return { mode: "unsupported" };
+  }
+
+  private async extractByTarget(
+    buffer: Buffer,
+    target: Exclude<ExtractionTarget, { mode: "unsupported" }>,
+  ): Promise<DocumentTextResult> {
+    if (target.mode === "html") {
       return {
         text: htmlToStructuredText(buffer.toString("utf8")),
         method: "plain_text",
@@ -128,7 +187,7 @@ export class LocalDocumentExtractor {
       };
     }
 
-    if (baseMime.startsWith("text/") || ext === ".txt") {
+    if (target.mode === "plain_text") {
       return {
         text: buffer.toString("utf8").trim(),
         method: "plain_text",
@@ -138,35 +197,11 @@ export class LocalDocumentExtractor {
       };
     }
 
-    if (baseMime === "application/pdf" || ext === ".pdf") {
+    if (target.mode === "pdf") {
       return this.extractFromPdf(buffer);
     }
 
-    if (baseMime.startsWith("image/") || IMAGE_EXTS.has(ext)) {
-      const imgExt = IMAGE_EXTS.has(ext)
-        ? ext
-        : (IMAGE_MIME_TO_EXT[baseMime] ?? ".png");
-      return this.extractFromImage(buffer, imgExt);
-    }
-
-    if (baseMime === "" || baseMime === "application/octet-stream") {
-      const sniffed = sniffDocumentType(buffer);
-      if (sniffed?.kind === "pdf") {
-        return this.extractFromPdf(buffer);
-      }
-      if (sniffed?.kind === "image") {
-        return this.extractFromImage(buffer, sniffed.ext);
-      }
-    }
-
-    return {
-      text: "",
-      method: "unsupported",
-      ocrUsed: false,
-      pagesProcessed: 0,
-      cacheHit: false,
-      warning: `Unsupported mime/ext: ${mimeType || ext}`,
-    };
+    return this.extractFromImage(buffer, target.imgExt);
   }
 
   private async extractFromPdf(buffer: Buffer): Promise<DocumentTextResult> {

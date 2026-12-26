@@ -40,14 +40,21 @@ export function loadConfigFromEnv(): EngineConfig {
       ? rawLevel
       : "info";
 
+  const parsedConcurrency = Number.parseInt(
+    process.env.OCR_MAX_CONCURRENCY ?? "1",
+    10,
+  );
+
   return {
     port: Number.parseInt(process.env.PORT ?? "8787", 10) || 8787,
     host: process.env.HOST ?? "0.0.0.0",
     enableOcr: (process.env.ENABLE_OCR ?? "true").toLowerCase() !== "false",
     enableOnnxGate:
       (process.env.ENABLE_ONNX_GATE ?? "false").toLowerCase() === "true",
-    ocrMaxConcurrency:
-      Number.parseInt(process.env.OCR_MAX_CONCURRENCY ?? "1", 10) || 1,
+    ocrMaxConcurrency: Math.max(
+      1,
+      Math.min(4, Number.isFinite(parsedConcurrency) ? parsedConcurrency || 1 : 1),
+    ),
     modelsDir: process.env.MODELS_DIR ?? join(here, "..", "models"),
     ...(process.env.MODEL_FILE_PATH
       ? { modelFilePath: process.env.MODEL_FILE_PATH }
@@ -64,6 +71,19 @@ export function isOptionalBoolean(v: unknown): v is boolean | undefined {
   return v === undefined || typeof v === "boolean";
 }
 
+export function isOptionalNullableString(
+  v: unknown,
+): v is string | null | undefined {
+  return v === undefined || v === null || typeof v === "string";
+}
+
+export function isOptionalStringArray(v: unknown): v is string[] | undefined {
+  return (
+    v === undefined ||
+    (Array.isArray(v) && v.every((item) => typeof item === "string"))
+  );
+}
+
 function validatePostItems(items: unknown, field: string): string | null {
   if (items === undefined) return null;
   if (!Array.isArray(items)) return `${field} must be an array`;
@@ -75,12 +95,33 @@ function validatePostItems(items: unknown, field: string): string | null {
     if (
       typeof obj.id !== "string" ||
       typeof obj.title !== "string" ||
+      (obj.kind !== undefined &&
+        obj.kind !== "post" &&
+        obj.kind !== "message") ||
       !isOptionalString(obj.text) ||
       !isOptionalString(obj.html) ||
       !isOptionalString(obj.child) ||
       !isOptionalString(obj.publishedAt)
     ) {
       return `Invalid field types in ${field} item`;
+    }
+    if (obj.attachmentTexts !== undefined) {
+      if (!Array.isArray(obj.attachmentTexts)) {
+        return `Invalid attachmentTexts in ${field} item`;
+      }
+      for (const att of obj.attachmentTexts) {
+        if (!att || typeof att !== "object" || Array.isArray(att)) {
+          return `Invalid attachmentTexts entry in ${field} item`;
+        }
+        const a = att as Record<string, unknown>;
+        if (
+          typeof a.text !== "string" ||
+          !isOptionalString(a.name) ||
+          !isOptionalBoolean(a.isOcr)
+        ) {
+          return `Invalid attachmentTexts field types in ${field} item`;
+        }
+      }
     }
   }
   return null;
@@ -92,6 +133,14 @@ export function validateReconcileBody(
   if (!isValidIsoDate(body.today) || !Array.isArray(body.children)) {
     return "Required fields: today (YYYY-MM-DD) and children[]";
   }
+  if (
+    !isOptionalBoolean(body.isEveningWindow) ||
+    !isOptionalBoolean(body.useOnnxGate) ||
+    !isOptionalStringArray(body.checkedOutStates) ||
+    !isOptionalStringArray(body.noisyPresenceStates)
+  ) {
+    return "Invalid top-level option types";
+  }
   for (const child of body.children) {
     if (!child || typeof child !== "object" || Array.isArray(child)) {
       return "Each entry in children[] must be an object";
@@ -99,6 +148,16 @@ export function validateReconcileBody(
     const c = child as Record<string, unknown>;
     if (!isSafeObjectKey(c.name)) {
       return "Each child must have a valid string name";
+    }
+    if (
+      !isOptionalNullableString(c.presenceState) ||
+      !isOptionalNullableString(c.pickedUpBy) ||
+      (c.presenceCode !== undefined &&
+        (typeof c.presenceCode !== "number" ||
+          !Number.isFinite(c.presenceCode))) ||
+      !isOptionalStringArray(c.enabledGearRules)
+    ) {
+      return "Invalid field types in child";
     }
     if (c.weekPlans !== undefined) {
       if (!Array.isArray(c.weekPlans)) {
@@ -110,6 +169,10 @@ export function validateReconcileBody(
         }
         const w = wp as Record<string, unknown>;
         if (
+          !isOptionalString(w.id) ||
+          (w.weekKey !== undefined &&
+            w.weekKey !== "denne_uge" &&
+            w.weekKey !== "naeste_uge") ||
           !isOptionalString(w.text) ||
           !isOptionalString(w.html) ||
           !isOptionalString(w.isoWeek) ||
@@ -142,7 +205,8 @@ export function validateReconcileBody(
         typeof n.text !== "string" ||
         !isOptionalString(n.title) ||
         !isOptionalString(n.child) ||
-        !isOptionalString(n.publishedAt)
+        !isOptionalString(n.publishedAt) ||
+        !isOptionalBoolean(n.isOcr)
       ) {
         return "Invalid field types in notes";
       }
@@ -157,7 +221,8 @@ export function isValidParseTextBody(body: Record<string, unknown>): boolean {
     !isOptionalString(body.text) ||
     !isOptionalString(body.html) ||
     !isOptionalString(body.child) ||
-    !isOptionalString(body.publishedDateIso) ||
+    (body.publishedDateIso !== undefined &&
+      !isValidIsoDate(body.publishedDateIso)) ||
     !isOptionalString(body.subjectHint) ||
     !isOptionalBoolean(body.normalizeOcr) ||
     !isOptionalBoolean(body.useOnnxGate) ||
@@ -178,7 +243,8 @@ export function isValidParseDocumentBody(
     !isOptionalString(body.filename) ||
     !isOptionalString(body.mimeType) ||
     !isOptionalString(body.child) ||
-    !isOptionalString(body.publishedDateIso) ||
+    (body.publishedDateIso !== undefined &&
+      !isValidIsoDate(body.publishedDateIso)) ||
     !isOptionalString(body.subjectHint) ||
     !isOptionalBoolean(body.useOnnxGate)
   );
