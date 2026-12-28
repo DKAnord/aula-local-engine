@@ -62,7 +62,7 @@ export function loadConfigFromEnv(): EngineConfig {
     host: process.env.HOST ?? "0.0.0.0",
     enableOcr: (process.env.ENABLE_OCR ?? "true").toLowerCase() !== "false",
     enableOnnxGate:
-      (process.env.ENABLE_ONNX_GATE ?? "false").toLowerCase() === "true",
+      (process.env.ENABLE_ONNX_GATE ?? "true").toLowerCase() !== "false",
     ocrMaxConcurrency: Math.max(
       1,
       Math.min(4, Number.isFinite(parsedConcurrency) ? parsedConcurrency || 1 : 1),

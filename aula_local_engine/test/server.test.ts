@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createEngineServer } from "../src/server.js";
+import { loadConfigFromEnv } from "../src/server-helpers.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -619,6 +620,22 @@ describe("aula-local-engine HTTP server", () => {
         authSrv.close(() => resolve());
         authSrv.closeIdleConnections();
       });
+    }
+  });
+
+  it("defaults loadConfigFromEnv().enableOnnxGate to true and respects ENABLE_ONNX_GATE=false", () => {
+    const prev = process.env.ENABLE_ONNX_GATE;
+    try {
+      delete process.env.ENABLE_ONNX_GATE;
+      expect(loadConfigFromEnv().enableOnnxGate).toBe(true);
+      process.env.ENABLE_ONNX_GATE = "false";
+      expect(loadConfigFromEnv().enableOnnxGate).toBe(false);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.ENABLE_ONNX_GATE;
+      } else {
+        process.env.ENABLE_ONNX_GATE = prev;
+      }
     }
   });
 });

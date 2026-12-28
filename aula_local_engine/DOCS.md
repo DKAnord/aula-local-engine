@@ -15,7 +15,7 @@ Lokal analyse-motor til **Aula Smart (HACS)** - ingen sky, ingen API-nøgler, in
 | Indstilling | Standard | Beskrivelse |
 | --- | --- | --- |
 | `enable_ocr` | `true` | Aktivér lokal dansk OCR (`tesseract-ocr-dan`) til billedbilag og scannede PDF-sedler. Slå fra på meget små Raspberry Pi'er hvis du kun bruger ugeplaner/tekst-PDF. |
-| `enable_onnx_gate` | `false` | Avanceret, valgfri lokal CPU ONNX-gate (`skole-gate-da`) oven på `skole-parser` til ekstra støjfiltrering og recall-rescue. Kræver at model-filen fra [`skole-gate-v7` release](https://github.com/taskero-dk/skole-parser/releases/tag/skole-gate-v7) er placeret i `/addon_configs/<slug>/skole-gate-da-fp16.onnx` (mounted read-only som `/config/` i containeren; også understøttet i `/config/models/`, `/data/models/` eller indbygget via `SKOLE_GATE_MODEL_URL`; `vocab.txt` og SHA-256-verifikation i `model_meta.json` læses automatisk fra `/app/models`). |
+| `enable_onnx_gate` | `true` | Lokal CPU ONNX-gate (`SkoleGateV7` / `skole-gate-da`) oven på `skole-parser` til støjfiltrering og recall-rescue (matcher Taskeros Layer 2-standard). Model-filen fra [`skole-gate-v7` release](https://github.com/taskero-dk/skole-parser/releases/tag/skole-gate-v7) er indbygget og SHA-256-verificeret i GHCR-images (`amd64`/`aarch64`). Kan valgfrit overstyres via `/addon_configs/<slug>/skole-gate-da-fp16.onnx` (mounted read-only som `/config/` i containeren; også understøttet i `/config/models/` og `/data/models/`). Sæt til `false` på meget små Raspberry Pi'er hvis du vil spare RAM. |
 | `ocr_max_concurrency` | `1` | Maksimalt antal samtidige OCR-jobs (1 anbefales for lavt RAM-forbrug). |
 | `log_level` | `info` | `info` logger kun statistik og svartider (aldrig rå tekst eller persondata). |
 

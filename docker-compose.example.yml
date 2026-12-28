@@ -14,6 +14,7 @@ services:
     restart: unless-stopped
     environment:
       ENABLE_OCR: "true"
+      ENABLE_ONNX_GATE: "true"
       OCR_MAX_CONCURRENCY: "1"
       LOG_LEVEL: "info"
       # Optional: require Authorization: Bearer <token> on POST /v1/* when running across Docker hosts

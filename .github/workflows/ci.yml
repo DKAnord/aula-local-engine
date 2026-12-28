@@ -83,6 +83,13 @@ jobs:
             ENGINE_VERSION="${VER}"
           fi
           echo "version=${ENGINE_VERSION}" >> "$GITHUB_OUTPUT"
+          MODEL_SHA="$(jq -r '.sha256 // empty' aula_local_engine/models/model_meta.json)"
+          if ! [[ "${MODEL_SHA}" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "ERROR: Invalid sha256 in aula_local_engine/models/model_meta.json" >&2
+            exit 1
+          fi
+          echo "model_sha256=${MODEL_SHA}" >> "$GITHUB_OUTPUT"
+          echo "model_url=https://github.com/taskero-dk/skole-parser/releases/download/skole-gate-v7/skole-gate-v7-fp16.onnx" >> "$GITHUB_OUTPUT"
           {
             echo "tags<<EOF"
             echo "${TAGS}"
@@ -97,3 +104,5 @@ jobs:
           tags: ${{ steps.tags.outputs.tags }}
           build-args: |
             ENGINE_VERSION=${{ steps.tags.outputs.version }}
+            SKOLE_GATE_MODEL_URL=${{ steps.tags.outputs.model_url }}
+            SKOLE_GATE_MODEL_SHA256=${{ steps.tags.outputs.model_sha256 }}

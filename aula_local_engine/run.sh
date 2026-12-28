@@ -4,7 +4,7 @@ set -euo pipefail
 OPTIONS_FILE="/data/options.json"
 if [ -f "$OPTIONS_FILE" ]; then
   export ENABLE_OCR="$(jq -r 'if .enable_ocr == null then true else .enable_ocr end' "$OPTIONS_FILE")"
-  export ENABLE_ONNX_GATE="$(jq -r 'if .enable_onnx_gate == null then false else .enable_onnx_gate end' "$OPTIONS_FILE")"
+  export ENABLE_ONNX_GATE="$(jq -r 'if .enable_onnx_gate == null then true else .enable_onnx_gate end' "$OPTIONS_FILE")"
   export OCR_MAX_CONCURRENCY="$(jq -r 'if .ocr_max_concurrency == null then 1 else .ocr_max_concurrency end' "$OPTIONS_FILE")"
   export LOG_LEVEL="$(jq -r 'if .log_level == null then "info" else .log_level end' "$OPTIONS_FILE")"
 fi

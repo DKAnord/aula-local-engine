@@ -15,7 +15,7 @@
 - **Nul cloud-AI og nul API-kald:** Deterministisk udtrækning af huskelister, forældreopgaver, ture, betalinger, svarfrister og skemaændringer på under 50 ms.
 - **Lokalt PDF-tekstlag (`unpdf`):** Læser tekst-PDF-bilag direkte uden OCR eller cloud-AI.
 - **Lokal dansk OCR (`tesseract-ocr-dan`):** Valgfri lokal OCR på billeder og scannede PDF'er til skolesedler og bilagsbilleder (konfigurerbar samtidighed, standard `1`).
-- **Valgfri lokal ONNX-gate (`skole-gate-da`):** Opt-in CPU-klassifikator (`onnxruntime-node`) med WordPiece-tokenizer.
+- **Indbygget lokal ONNX-gate (`SkoleGateV7`):** Aktiv som standard (`ENABLE_ONNX_GATE: "true"`) oven på `skole-parser` med SHA-256-verificeret CPU-klassifikator (`onnxruntime-node`, WordPiece-tokenizer) for fuld paritet med Taskero. Sæt `false` på meget små enheder ved behov.
 - **Logning uden persondata:** Ved `log_level: info` logges aldrig børnenavne eller tekster - kun antal punkter og millisekunder.
 
 ## Installation i Home Assistant OS
@@ -41,6 +41,7 @@ services:
     restart: unless-stopped
     environment:
       ENABLE_OCR: "true"
+      ENABLE_ONNX_GATE: "true"
       OCR_MAX_CONCURRENCY: "1"
       LOG_LEVEL: "info"
     # Kun nødvendig hvis Home Assistant kører med network_mode: host:
@@ -55,7 +56,7 @@ I **Aula Smart**-opsætningen i Home Assistant Container bruger du:
 - **Delt Docker Compose-netværk (`networks:`, anbefalet):** `http://aula-local-engine:8787`, når Home Assistant og `aula-local-engine` er på samme Docker-netværk.
 - **Host-netværk (`network_mode: host` på Home Assistant):** `http://127.0.0.1:8787` med loopback-bindingen `127.0.0.1:8787:8787` på samme vært.
 
-> **Sikkerhed:** Eksponer aldrig port `8787` til et usikkert/åbent netværk eller internettet (lokalt API uden autentificering). Avancerede muligheder som valgfri ONNX-gate (`ENABLE_ONNX_GATE`) er dokumenteret i [`aula_local_engine/DOCS.md`](aula_local_engine/DOCS.md).
+> **Sikkerhed:** Eksponer aldrig port `8787` til et usikkert/åbent netværk eller internettet (lokalt API uden autentificering som standard; valgfri `ENGINE_API_TOKEN` findes til separat Docker-drift). Indstillinger som `ENABLE_ONNX_GATE` (standard `true`, sæt `false` for kun heuristik) er dokumenteret i [`aula_local_engine/DOCS.md`](aula_local_engine/DOCS.md).
 
 ## Hurtig standalone-test (uden Home Assistant)
 
