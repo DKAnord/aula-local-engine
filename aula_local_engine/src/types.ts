@@ -6,6 +6,12 @@ import type {
   TimedTimetableLesson,
 } from "skole-parser";
 
+export type OnnxGateErrorCode =
+  | "model_missing"
+  | "model_sha256_mismatch"
+  | "init_failed"
+  | "inference_failed";
+
 export interface EngineConfig {
   port: number;
   host: string;
@@ -14,6 +20,7 @@ export interface EngineConfig {
   ocrMaxConcurrency: number;
   modelsDir: string;
   modelFilePath?: string;
+  apiToken?: string;
   logLevel: "error" | "warn" | "info" | "debug";
 }
 
@@ -171,7 +178,7 @@ export interface HealthResponse {
     available: boolean;
     ready: boolean;
     modelId: string | null;
-    error: string | null;
+    error: OnnxGateErrorCode | null;
   };
   metrics: EngineMetrics;
 }

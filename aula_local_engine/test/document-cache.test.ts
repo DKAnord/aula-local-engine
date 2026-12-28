@@ -211,4 +211,31 @@ describe("DocumentExtractionCache & LocalDocumentExtractor LRU bounds", () => {
     expect(htmlHit.cacheHit).toBe(true);
     expect(htmlHit.text).toBe("Husk gummistøvler fredag d. 4/12.");
   });
+
+  it("expires cached entries after ttlMs and reclaims entries/textBytes", () => {
+    let nowTs = 1000;
+    const cache = new DocumentExtractionCache({
+      ttlMs: 1000,
+      now: () => nowTs,
+    });
+    expect(
+      cache.set("k-ttl", {
+        text: "Husk regntøj",
+        method: "plain_text",
+        ocrUsed: false,
+        pagesProcessed: 1,
+        cacheHit: false,
+      }),
+    ).toBe(true);
+    expect(cache.getStats().entries).toBe(1);
+    expect(cache.getStats().textBytes).toBeGreaterThan(0);
+
+    nowTs = 1500;
+    expect(cache.get("k-ttl")?.cacheHit).toBe(true);
+
+    nowTs = 2000;
+    expect(cache.get("k-ttl")).toBeUndefined();
+    expect(cache.getStats().entries).toBe(0);
+    expect(cache.getStats().textBytes).toBe(0);
+  });
 });

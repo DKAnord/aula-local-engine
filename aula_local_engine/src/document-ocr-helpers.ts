@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 
 export const DEFAULT_MAX_OCR_QUEUE = 8;
 export const MAX_PDF_TEXT_PAGES = 8;
+export const MAX_PDF_TEXT_CHARS = 200_000;
 export const PDF_TEXT_TIMEOUT_MS = 10_000;
 
 export interface PdfPageLike {
@@ -33,30 +34,56 @@ export async function extractPdfTextLayer(
     pdf = loadedPdf;
     const maxPages = Math.min(loadedPdf.numPages, MAX_PDF_TEXT_PAGES);
     const pageTexts: string[] = [];
+    let totalChars = 0;
     for (let pageNum = 1; pageNum <= maxPages; pageNum += 1) {
       const page = await withTimeout(
         loadedPdf.getPage(pageNum),
         deadline - Date.now(),
         "pdf_page",
       );
+      let hitLimit = false;
       try {
         const content = await withTimeout(
           page.getTextContent(),
           deadline - Date.now(),
           "pdf_text",
         );
-        const pageStr = content.items
-          .filter((item) => item.str != null)
-          .map((item) => `${item.str ?? ""}${item.hasEOL ? "\n" : ""}`)
-          .join("")
-          .trim();
-        if (pageStr) pageTexts.push(pageStr);
+        const parts: string[] = [];
+        let pageChars = 0;
+        const remaining = MAX_PDF_TEXT_CHARS - totalChars;
+        for (const item of content.items) {
+          if (item.str == null) continue;
+          const chunk = `${item.str}${item.hasEOL ? "\n" : ""}`;
+          if (pageChars + chunk.length >= remaining) {
+            const sliceLen = Math.max(0, remaining - pageChars);
+            if (sliceLen > 0) {
+              parts.push(chunk.slice(0, sliceLen));
+              pageChars += sliceLen;
+            }
+            hitLimit = true;
+            break;
+          }
+          parts.push(chunk);
+          pageChars += chunk.length;
+        }
+        const pageStr = parts.join("").trim();
+        if (pageStr) {
+          pageTexts.push(pageStr);
+          // Account for inter-page "\n\n" separator conservatively
+          totalChars += pageStr.length + (pageTexts.length > 1 ? 2 : 0);
+        }
         pages += 1;
       } finally {
         page.cleanup?.();
       }
+      if (hitLimit || totalChars >= MAX_PDF_TEXT_CHARS) {
+        break;
+      }
     }
     text = pageTexts.join("\n\n").trim();
+    if (text.length > MAX_PDF_TEXT_CHARS) {
+      text = text.slice(0, MAX_PDF_TEXT_CHARS);
+    }
   } catch {
     text = "";
   } finally {

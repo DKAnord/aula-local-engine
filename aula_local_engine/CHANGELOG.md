@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+- **Dokumentanalyse & cache:** Normalisering af parameteriserede MIME-typer (`; charset=...`), magic-byte-sniffing (`application/octet-stream`), HTML-dokumentudtræk, samt begrænset SHA-256 LRU-cache (64 poster / 2 MB / 30 min. TTL) og nul-PII-tællere (`metrics`) på `GET /health`.
+- **Sikkerhed & robusthed (DoS/CSRF/auth):** Billedheader-validering mod dekomprimeringsbomber (PNG/JPEG/WebP/BMP `<= 8192px` / `25 MP`, TIFF max 4 sider, cyklus- og BigTIFF-afvisning), `200.000`-tegns loft på udtrukket PDF-tekst, per-felt og array-grænser på `/v1/*` (inkl. påkrævet `weekKey`), streng dato- og cache-nøglevalidering, afvisning af `Origin` (`403`) og ikke-JSON `Content-Type` (`415`) mod browser-CSRF, valgfri `ENGINE_API_TOKEN` Bearer-autentificering til ekstern Docker-drift, samt HTTP timeouts (`headersTimeout`/`requestTimeout`/`keepAliveTimeout`).
+- **HAOS ONNX-gate & driftsrens:** Read-only `addon_config`-mapping (`/addon_configs/<slug>/skole-gate-da-fp16.onnx` -> `/config/`), oprydning af efterladte `/tmp/aula-*-ocr-*`-mapper ved opstart, asynkron fil-/SHA-256-verifikation i `onnx-gate.ts`, samt allowlistede `onnxGate.error`-fejlkoder (`model_missing`, `model_sha256_mismatch`, `init_failed`, `inference_failed`) i stedet for rå fejltekster.
+
 ## 0.1.3
 - Synket til `skole-parser` `v0.3.8` (inkl. `v0.3.7` daterede temadage & praktisk tøj-forberedelse, plus tømningsfrister for glemt tøj, aftenåbning i SFO og halvdagsture der bevarer morgen-idræt).
 

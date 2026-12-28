@@ -8,6 +8,7 @@ import {
   runReconcilePipeline,
 } from "./pipeline.js";
 import {
+  checkPostRequestSecurity,
   decodeStrictBase64,
   isValidParseDocumentBody,
   isValidParseTextBody,
@@ -64,7 +65,7 @@ export function createEngineServer(config: EngineConfig): Server {
     process.stdout.write(`${JSON.stringify(entry)}\n`);
   };
 
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     const method = req.method ?? "GET";
     const urlPath = (req.url ?? "/").split("?")[0] ?? "/";
 
@@ -82,11 +83,24 @@ export function createEngineServer(config: EngineConfig): Server {
             languages: ocrProbe.languages,
             maxConcurrency: ocrMaxConcurrency,
           },
-          onnxGate: onnxRunner.getStatus(),
+          onnxGate: await onnxRunner.getStatusAsync(),
           metrics: { ...metrics },
         };
         sendJson(res, 200, payload);
         return;
+      }
+
+      if (
+        method === "POST" &&
+        (urlPath === "/v1/reconcile" ||
+          urlPath === "/v1/parse/text" ||
+          urlPath === "/v1/parse/document")
+      ) {
+        const secErr = checkPostRequestSecurity(req, config.apiToken);
+        if (secErr) {
+          sendJson(res, secErr.status, { ok: false, error: secErr.error }, secErr.headers);
+          return;
+        }
       }
 
       if (method === "POST" && urlPath === "/v1/reconcile") {
@@ -267,6 +281,10 @@ export function createEngineServer(config: EngineConfig): Server {
       sendJson(res, status, { ok: false, error: clientMessage });
     }
   });
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 90_000;
+  server.keepAliveTimeout = 10_000;
+  return server;
 }
 
 const isMain =

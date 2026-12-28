@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
@@ -7,6 +8,16 @@ import type { EngineConfig } from "./types.js";
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024; // 16 MB for base64 PDFs/images
 const VALID_TEXT_SOURCES = new Set(["prose", "post", "photo", "calendar"]);
+const VALID_INSTITUTION_TYPES = new Set(["school", "kindergarten", "nursery"]);
+
+export const MAX_CHILDREN = 20;
+export const MAX_WEEK_PLANS_PER_CHILD = 16;
+export const MAX_LESSONS_PER_CHILD = 500;
+export const MAX_POSTS_OR_MESSAGES = 100;
+export const MAX_ATTACHMENTS_PER_POST = 16;
+export const MAX_NOTES = 64;
+export const MAX_TEXT_FIELD_CHARS = 512 * 1024;
+export const MAX_SHORT_STR_CHARS = 256;
 
 export const LOG_RANK: Record<EngineConfig["logLevel"], number> = {
   error: 0,
@@ -45,6 +56,7 @@ export function loadConfigFromEnv(): EngineConfig {
     10,
   );
 
+  const apiToken = process.env.ENGINE_API_TOKEN?.trim();
   return {
     port: Number.parseInt(process.env.PORT ?? "8787", 10) || 8787,
     host: process.env.HOST ?? "0.0.0.0",
@@ -59,12 +71,54 @@ export function loadConfigFromEnv(): EngineConfig {
     ...(process.env.MODEL_FILE_PATH
       ? { modelFilePath: process.env.MODEL_FILE_PATH }
       : {}),
+    ...(apiToken ? { apiToken } : {}),
     logLevel,
   };
 }
 
-export function isOptionalString(v: unknown): v is string | undefined {
-  return v === undefined || typeof v === "string";
+function sha256Digest(value: string): Buffer {
+  return createHash("sha256").update(value, "utf8").digest();
+}
+
+export function checkPostRequestSecurity(
+  req: IncomingMessage,
+  apiToken?: string,
+): { status: number; error: string; headers?: Record<string, string> } | null {
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin.trim() !== "") {
+    return { status: 403, error: "Cross-origin requests are not allowed" };
+  }
+  if (apiToken) {
+    const authHeader =
+      typeof req.headers.authorization === "string"
+        ? req.headers.authorization.trim()
+        : "";
+    const match = /^Bearer\s+(\S+)$/i.exec(authHeader);
+    const provided = match?.[1] ?? "";
+    if (
+      !provided ||
+      !timingSafeEqual(sha256Digest(provided), sha256Digest(apiToken))
+    ) {
+      return {
+        status: 401,
+        error: "Unauthorized",
+        headers: { "www-authenticate": 'Bearer realm="aula-local-engine"' },
+      };
+    }
+  }
+  const rawCt =
+    typeof req.headers["content-type"] === "string"
+      ? req.headers["content-type"]
+      : "";
+  const baseCt = rawCt.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (baseCt !== "application/json") {
+    return { status: 415, error: "Content-Type must be application/json" };
+  }
+  return null;
+}
+
+export function isOptionalString(v: unknown, maxLen = MAX_SHORT_STR_CHARS): v is string | undefined {
+  return v === undefined || (typeof v === "string" && v.length <= maxLen);
 }
 
 export function isOptionalBoolean(v: unknown): v is boolean | undefined {
@@ -73,40 +127,47 @@ export function isOptionalBoolean(v: unknown): v is boolean | undefined {
 
 export function isOptionalNullableString(
   v: unknown,
+  maxLen = MAX_SHORT_STR_CHARS,
 ): v is string | null | undefined {
-  return v === undefined || v === null || typeof v === "string";
+  return v === undefined || v === null || (typeof v === "string" && v.length <= maxLen);
 }
 
 export function isOptionalStringArray(v: unknown): v is string[] | undefined {
   return (
     v === undefined ||
-    (Array.isArray(v) && v.every((item) => typeof item === "string"))
+    (Array.isArray(v) &&
+      v.length <= 64 &&
+      v.every((item) => typeof item === "string" && item.length <= MAX_SHORT_STR_CHARS))
   );
+}
+
+function isBoundedString(v: unknown, maxLen: number): v is string {
+  return typeof v === "string" && v.length <= maxLen;
 }
 
 function validatePostItems(items: unknown, field: string): string | null {
   if (items === undefined) return null;
-  if (!Array.isArray(items)) return `${field} must be an array`;
+  if (!Array.isArray(items) || items.length > MAX_POSTS_OR_MESSAGES) {
+    return `${field} must be an array (max ${MAX_POSTS_OR_MESSAGES})`;
+  }
   for (const item of items) {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       return `${field} items must be objects`;
     }
     const obj = item as Record<string, unknown>;
     if (
-      typeof obj.id !== "string" ||
-      typeof obj.title !== "string" ||
-      (obj.kind !== undefined &&
-        obj.kind !== "post" &&
-        obj.kind !== "message") ||
-      !isOptionalString(obj.text) ||
-      !isOptionalString(obj.html) ||
+      !isBoundedString(obj.id, MAX_SHORT_STR_CHARS) ||
+      !isBoundedString(obj.title, MAX_SHORT_STR_CHARS) ||
+      (obj.kind !== undefined && obj.kind !== "post" && obj.kind !== "message") ||
+      !isOptionalString(obj.text, MAX_TEXT_FIELD_CHARS) ||
+      !isOptionalString(obj.html, MAX_TEXT_FIELD_CHARS) ||
       !isOptionalString(obj.child) ||
       !isOptionalString(obj.publishedAt)
     ) {
       return `Invalid field types in ${field} item`;
     }
     if (obj.attachmentTexts !== undefined) {
-      if (!Array.isArray(obj.attachmentTexts)) {
+      if (!Array.isArray(obj.attachmentTexts) || obj.attachmentTexts.length > MAX_ATTACHMENTS_PER_POST) {
         return `Invalid attachmentTexts in ${field} item`;
       }
       for (const att of obj.attachmentTexts) {
@@ -114,11 +175,7 @@ function validatePostItems(items: unknown, field: string): string | null {
           return `Invalid attachmentTexts entry in ${field} item`;
         }
         const a = att as Record<string, unknown>;
-        if (
-          typeof a.text !== "string" ||
-          !isOptionalString(a.name) ||
-          !isOptionalBoolean(a.isOcr)
-        ) {
+        if (!isBoundedString(a.text, MAX_TEXT_FIELD_CHARS) || !isOptionalString(a.name) || !isOptionalBoolean(a.isOcr)) {
           return `Invalid attachmentTexts field types in ${field} item`;
         }
       }
@@ -127,11 +184,12 @@ function validatePostItems(items: unknown, field: string): string | null {
   return null;
 }
 
-export function validateReconcileBody(
-  body: Record<string, unknown>,
-): string | null {
+export function validateReconcileBody(body: Record<string, unknown>): string | null {
   if (!isValidIsoDate(body.today) || !Array.isArray(body.children)) {
     return "Required fields: today (YYYY-MM-DD) and children[]";
+  }
+  if (body.children.length > MAX_CHILDREN) {
+    return `children[] exceeds maximum of ${MAX_CHILDREN}`;
   }
   if (
     !isOptionalBoolean(body.isEveningWindow) ||
@@ -146,22 +204,22 @@ export function validateReconcileBody(
       return "Each entry in children[] must be an object";
     }
     const c = child as Record<string, unknown>;
-    if (!isSafeObjectKey(c.name)) {
+    if (!isSafeObjectKey(c.name) || c.name.length > MAX_SHORT_STR_CHARS) {
       return "Each child must have a valid string name";
     }
     if (
+      (c.institutionType !== undefined &&
+        (typeof c.institutionType !== "string" || !VALID_INSTITUTION_TYPES.has(c.institutionType))) ||
       !isOptionalNullableString(c.presenceState) ||
       !isOptionalNullableString(c.pickedUpBy) ||
-      (c.presenceCode !== undefined &&
-        (typeof c.presenceCode !== "number" ||
-          !Number.isFinite(c.presenceCode))) ||
+      (c.presenceCode !== undefined && (typeof c.presenceCode !== "number" || !Number.isFinite(c.presenceCode))) ||
       !isOptionalStringArray(c.enabledGearRules)
     ) {
       return "Invalid field types in child";
     }
     if (c.weekPlans !== undefined) {
-      if (!Array.isArray(c.weekPlans)) {
-        return "child.weekPlans must be an array";
+      if (!Array.isArray(c.weekPlans) || c.weekPlans.length > MAX_WEEK_PLANS_PER_CHILD) {
+        return `child.weekPlans must be an array (max ${MAX_WEEK_PLANS_PER_CHILD})`;
       }
       for (const wp of c.weekPlans) {
         if (!wp || typeof wp !== "object" || Array.isArray(wp)) {
@@ -170,11 +228,9 @@ export function validateReconcileBody(
         const w = wp as Record<string, unknown>;
         if (
           !isOptionalString(w.id) ||
-          (w.weekKey !== undefined &&
-            w.weekKey !== "denne_uge" &&
-            w.weekKey !== "naeste_uge") ||
-          !isOptionalString(w.text) ||
-          !isOptionalString(w.html) ||
+          (w.weekKey !== "denne_uge" && w.weekKey !== "naeste_uge") ||
+          !isOptionalString(w.text, MAX_TEXT_FIELD_CHARS) ||
+          !isOptionalString(w.html, MAX_TEXT_FIELD_CHARS) ||
           !isOptionalString(w.isoWeek) ||
           !isOptionalString(w.provider)
         ) {
@@ -184,9 +240,9 @@ export function validateReconcileBody(
     }
     if (
       c.timetableLessons !== undefined &&
-      !Array.isArray(c.timetableLessons)
+      (!Array.isArray(c.timetableLessons) || c.timetableLessons.length > MAX_LESSONS_PER_CHILD)
     ) {
-      return "child.timetableLessons must be an array";
+      return `child.timetableLessons must be an array (max ${MAX_LESSONS_PER_CHILD})`;
     }
   }
   const postsErr = validatePostItems(body.posts, "posts");
@@ -194,15 +250,17 @@ export function validateReconcileBody(
   const msgsErr = validatePostItems(body.messages, "messages");
   if (msgsErr) return msgsErr;
   if (body.notes !== undefined) {
-    if (!Array.isArray(body.notes)) return "notes must be an array";
+    if (!Array.isArray(body.notes) || body.notes.length > MAX_NOTES) {
+      return `notes must be an array (max ${MAX_NOTES})`;
+    }
     for (const note of body.notes) {
       if (!note || typeof note !== "object" || Array.isArray(note)) {
         return "notes entries must be objects";
       }
       const n = note as Record<string, unknown>;
       if (
-        typeof n.id !== "string" ||
-        typeof n.text !== "string" ||
+        !isBoundedString(n.id, MAX_SHORT_STR_CHARS) ||
+        !isBoundedString(n.text, MAX_TEXT_FIELD_CHARS) ||
         !isOptionalString(n.title) ||
         !isOptionalString(n.child) ||
         !isOptionalString(n.publishedAt) ||
@@ -218,24 +276,19 @@ export function validateReconcileBody(
 export function isValidParseTextBody(body: Record<string, unknown>): boolean {
   return !(
     !isValidIsoDate(body.today) ||
-    !isOptionalString(body.text) ||
-    !isOptionalString(body.html) ||
+    !isOptionalString(body.text, MAX_TEXT_FIELD_CHARS) ||
+    !isOptionalString(body.html, MAX_TEXT_FIELD_CHARS) ||
     !isOptionalString(body.child) ||
-    (body.publishedDateIso !== undefined &&
-      !isValidIsoDate(body.publishedDateIso)) ||
+    (body.publishedDateIso !== undefined && !isValidIsoDate(body.publishedDateIso)) ||
     !isOptionalString(body.subjectHint) ||
     !isOptionalBoolean(body.normalizeOcr) ||
     !isOptionalBoolean(body.useOnnxGate) ||
-    (body.source !== undefined &&
-      (typeof body.source !== "string" ||
-        !VALID_TEXT_SOURCES.has(body.source))) ||
+    (body.source !== undefined && (typeof body.source !== "string" || !VALID_TEXT_SOURCES.has(body.source))) ||
     (!body.text && !body.html)
   );
 }
 
-export function isValidParseDocumentBody(
-  body: Record<string, unknown>,
-): boolean {
+export function isValidParseDocumentBody(body: Record<string, unknown>): boolean {
   return !(
     !isValidIsoDate(body.today) ||
     typeof body.contentBase64 !== "string" ||
@@ -243,8 +296,7 @@ export function isValidParseDocumentBody(
     !isOptionalString(body.filename) ||
     !isOptionalString(body.mimeType) ||
     !isOptionalString(body.child) ||
-    (body.publishedDateIso !== undefined &&
-      !isValidIsoDate(body.publishedDateIso)) ||
+    (body.publishedDateIso !== undefined && !isValidIsoDate(body.publishedDateIso)) ||
     !isOptionalString(body.subjectHint) ||
     !isOptionalBoolean(body.useOnnxGate)
   );

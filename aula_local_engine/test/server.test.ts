@@ -520,4 +520,105 @@ describe("aula-local-engine HTTP server", () => {
       }
     }
   });
+
+  it("blocks non-JSON Content-Type (415), cross-origin Origin headers (403), missing weekKey, and oversized children[]", async () => {
+    const plainPost = await fetch(`${baseUrl}/v1/parse/text`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify({ today: "2026-12-01", text: "Husk madpakke" }),
+    });
+    expect(plainPost.status).toBe(415);
+
+    const noCtPost = await fetch(`${baseUrl}/v1/parse/text`, {
+      method: "POST",
+      body: JSON.stringify({ today: "2026-12-01", text: "Husk madpakke" }),
+    });
+    expect(noCtPost.status).toBe(415);
+
+    const csrfPost = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://evil.example",
+      },
+      body: JSON.stringify({ today: "2026-12-01", children: [] }),
+    });
+    expect(csrfPost.status).toBe(403);
+
+    const missingWeekKey = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        children: [{ name: "Alma", weekPlans: [{ text: "Ugeplan" }] }],
+      }),
+    });
+    expect(missingWeekKey.status).toBe(400);
+
+    const tooManyChildren = await fetch(`${baseUrl}/v1/reconcile`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        today: "2026-12-01",
+        children: Array.from({ length: 21 }, (_, i) => ({ name: `Barn${i}` })),
+      }),
+    });
+    expect(tooManyChildren.status).toBe(400);
+  });
+
+  it("enforces optional Bearer apiToken on POST /v1/* while keeping GET /health open", async () => {
+    const authSrv = createEngineServer({
+      port: 0,
+      host: "127.0.0.1",
+      enableOcr: false,
+      enableOnnxGate: false,
+      ocrMaxConcurrency: 1,
+      modelsDir: join(HERE, "..", "models"),
+      apiToken: "super-secret-test-token",
+      logLevel: "error",
+    });
+    await new Promise<void>((resolve) => {
+      authSrv.listen(0, "127.0.0.1", () => resolve());
+    });
+    try {
+      const addr = authSrv.address() as AddressInfo;
+      const authBase = `http://127.0.0.1:${addr.port}`;
+
+      const health = await fetch(`${authBase}/health`);
+      expect(health.status).toBe(200);
+
+      const unauth = await fetch(`${authBase}/v1/parse/text`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ today: "2026-12-01", text: "Husk madpakke" }),
+      });
+      expect(unauth.status).toBe(401);
+      expect(unauth.headers.get("www-authenticate")).toContain("Bearer");
+
+      const wrong = await fetch(`${authBase}/v1/parse/text`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer wrong-token",
+        },
+        body: JSON.stringify({ today: "2026-12-01", text: "Husk madpakke" }),
+      });
+      expect(wrong.status).toBe(401);
+
+      const ok = await fetch(`${authBase}/v1/parse/text`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer super-secret-test-token",
+        },
+        body: JSON.stringify({ today: "2026-12-01", text: "Husk madpakke" }),
+      });
+      expect(ok.status).toBe(200);
+    } finally {
+      await new Promise<void>((resolve) => {
+        authSrv.close(() => resolve());
+        authSrv.closeIdleConnections();
+      });
+    }
+  });
 });

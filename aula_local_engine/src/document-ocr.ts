@@ -5,12 +5,9 @@ import { extname, join } from "node:path";
 import { promisify } from "node:util";
 import {
   buildExtractionCacheKey,
-  DEFAULT_EXTRACTION_CACHE_MAX_ENTRIES,
-  DEFAULT_EXTRACTION_CACHE_MAX_TEXT_BYTES,
   DocumentExtractionCache,
   type ExtractionCacheOptions,
   type ExtractionCacheStats,
-  shouldCacheExtraction,
 } from "./document-cache.js";
 import {
   DEFAULT_MAX_OCR_QUEUE,
@@ -19,30 +16,43 @@ import {
   IMAGE_EXTS,
   IMAGE_MIME_TO_EXT,
   normalizeMimeType,
+  sanitizeOcrWarning,
+  Semaphore,
+  sniffDocumentType,
+} from "./document-ocr-helpers.js";
+import { htmlToStructuredText } from "./html-clean.js";
+import { validateImageBounds } from "./image-bounds.js";
+
+export {
+  buildExtractionCacheKey,
+  DEFAULT_EXTRACTION_CACHE_MAX_ENTRIES,
+  DEFAULT_EXTRACTION_CACHE_MAX_TEXT_BYTES,
+  DEFAULT_EXTRACTION_CACHE_TTL_MS,
+  DocumentExtractionCache,
+  type ExtractionCacheOptions,
+  type ExtractionCacheStats,
+  shouldCacheExtraction,
+} from "./document-cache.js";
+export {
+  type DocumentTextResult,
+  extractPdfTextLayer,
+  MAX_PDF_TEXT_CHARS,
+  normalizeMimeType,
   OcrQueueFullError,
   openPdfWithTimeout,
   sanitizeOcrWarning,
   Semaphore,
   sniffDocumentType,
 } from "./document-ocr-helpers.js";
-import { htmlToStructuredText } from "./html-clean.js";
-
 export {
-  buildExtractionCacheKey,
-  DEFAULT_EXTRACTION_CACHE_MAX_ENTRIES,
-  DEFAULT_EXTRACTION_CACHE_MAX_TEXT_BYTES,
-  DocumentExtractionCache,
-  type DocumentTextResult,
-  type ExtractionCacheOptions,
-  type ExtractionCacheStats,
-  normalizeMimeType,
-  OcrQueueFullError,
-  openPdfWithTimeout,
-  sanitizeOcrWarning,
-  Semaphore,
-  shouldCacheExtraction,
-  sniffDocumentType,
-};
+  type ImageBoundsResult,
+  type ImageBoundsWarning,
+  MAX_IMAGE_DIMENSION,
+  MAX_IMAGE_PIXELS,
+  MAX_TIFF_IFD_ENTRIES,
+  MAX_TIFF_PAGES,
+  validateImageBounds,
+} from "./image-bounds.js";
 
 type ExtractionTarget =
   | { mode: "html" }
@@ -178,30 +188,12 @@ export class LocalDocumentExtractor {
     target: Exclude<ExtractionTarget, { mode: "unsupported" }>,
   ): Promise<DocumentTextResult> {
     if (target.mode === "html") {
-      return {
-        text: htmlToStructuredText(buffer.toString("utf8")),
-        method: "plain_text",
-        ocrUsed: false,
-        pagesProcessed: 1,
-        cacheHit: false,
-      };
+      return { text: htmlToStructuredText(buffer.toString("utf8")), method: "plain_text", ocrUsed: false, pagesProcessed: 1, cacheHit: false };
     }
-
     if (target.mode === "plain_text") {
-      return {
-        text: buffer.toString("utf8").trim(),
-        method: "plain_text",
-        ocrUsed: false,
-        pagesProcessed: 1,
-        cacheHit: false,
-      };
+      return { text: buffer.toString("utf8").trim(), method: "plain_text", ocrUsed: false, pagesProcessed: 1, cacheHit: false };
     }
-
-    if (target.mode === "pdf") {
-      return this.extractFromPdf(buffer);
-    }
-
-    return this.extractFromImage(buffer, target.imgExt);
+    return target.mode === "pdf" ? this.extractFromPdf(buffer) : this.extractFromImage(buffer, target.imgExt);
   }
 
   private async extractFromPdf(buffer: Buffer): Promise<DocumentTextResult> {
@@ -296,6 +288,17 @@ export class LocalDocumentExtractor {
         pagesProcessed: 0,
         cacheHit: false,
         warning: "ocr_disabled",
+      };
+    }
+    const bounds = validateImageBounds(buffer);
+    if (!bounds.ok) {
+      return {
+        text: "",
+        method: "image_ocr",
+        ocrUsed: false,
+        pagesProcessed: 0,
+        cacheHit: false,
+        warning: bounds.warning,
       };
     }
     const probe = await this.probeOcr();

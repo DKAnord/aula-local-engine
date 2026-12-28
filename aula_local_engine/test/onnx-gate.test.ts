@@ -34,8 +34,25 @@ describe("OnnxGateRunner (skole-gate-da)", () => {
       const runner = new OnnxGateRunner(MODELS_DIR, true, fakeModel);
       expect(runner.isAssetPresent()).toBe(true);
       expect(await runner.ensureReady()).toBe(false);
-      expect(runner.getStatus().ready).toBe(false);
-      expect(runner.getStatus().error).toBe("model_sha256_mismatch");
+      expect((await runner.getStatusAsync()).ready).toBe(false);
+      expect((await runner.getStatusAsync()).error).toBe("model_sha256_mismatch");
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("maps corrupt or incomplete model_meta.json to allowlisted init_failed error code", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "skole-gate-corrupt-"));
+    try {
+      writeFileSync(join(tmpDir, "model_meta.json"), "{not-json");
+      writeFileSync(join(tmpDir, "vocab.txt"), "[UNK]\n");
+      writeFileSync(join(tmpDir, "skole-gate-da-fp16.onnx"), "stub");
+
+      const runner = new OnnxGateRunner(tmpDir, true);
+      expect(await runner.ensureReady()).toBe(false);
+      const status = await runner.getStatusAsync();
+      expect(status.ready).toBe(false);
+      expect(status.error).toBe("init_failed");
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

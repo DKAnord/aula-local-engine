@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { OnnxGateLabel, OnnxGateProbs, OnnxGateScore } from "skole-parser";
+import type { OnnxGateErrorCode } from "./types.js";
 import { WordPieceTokenizer } from "./wordpiece.js";
 
 interface ModelMeta {
@@ -28,12 +30,22 @@ const DEFAULT_META: ModelMeta = {
 
 const MAX_BATCH = 32;
 
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class OnnxGateRunner {
   private meta: ModelMeta | null = null;
+  private metaCorrupt = false;
   private tokenizer: WordPieceTokenizer | null = null;
   private session: unknown = null;
   private ort: typeof import("onnxruntime-node") | null = null;
-  private lastError: string | null = null;
+  private lastError: OnnxGateErrorCode | null = null;
   private initPromise: Promise<boolean> | null = null;
 
   constructor(
@@ -55,11 +67,15 @@ export class OnnxGateRunner {
     if (this.meta) return this.meta;
     const metaPath = join(this.modelsDir, "model_meta.json");
     if (!existsSync(metaPath)) {
+      this.metaCorrupt = true;
       this.meta = DEFAULT_META;
       return this.meta;
     }
     try {
       const raw = JSON.parse(readFileSync(metaPath, "utf8")) as Partial<ModelMeta>;
+      if (typeof raw.sha256 !== "string" || !raw.sha256.trim()) {
+        this.metaCorrupt = true;
+      }
       this.meta = {
         ...DEFAULT_META,
         ...raw,
@@ -69,6 +85,7 @@ export class OnnxGateRunner {
             : DEFAULT_META.labels,
       };
     } catch {
+      this.metaCorrupt = true;
       this.meta = DEFAULT_META;
     }
     return this.meta;
@@ -90,15 +107,42 @@ export class OnnxGateRunner {
     );
   }
 
+  private async isAssetPresentAsync(): Promise<boolean> {
+    const meta = this.loadMeta();
+    const [hasModel, hasVocab] = await Promise.all([
+      fileExists(this.resolveModelPath(meta)),
+      fileExists(join(this.modelsDir, "vocab.txt")),
+    ]);
+    return hasModel && hasVocab;
+  }
+
   getStatus(): {
     enabled: boolean;
     available: boolean;
     ready: boolean;
     modelId: string | null;
-    error: string | null;
+    error: OnnxGateErrorCode | null;
   } {
     const meta = this.loadMeta();
     const available = this.isAssetPresent();
+    return {
+      enabled: this.enabled,
+      available,
+      ready: this.session !== null,
+      modelId: available ? meta.modelId : null,
+      error: this.lastError,
+    };
+  }
+
+  async getStatusAsync(): Promise<{
+    enabled: boolean;
+    available: boolean;
+    ready: boolean;
+    modelId: string | null;
+    error: OnnxGateErrorCode | null;
+  }> {
+    const meta = this.loadMeta();
+    const available = await this.isAssetPresentAsync();
     return {
       enabled: this.enabled,
       available,
@@ -121,24 +165,28 @@ export class OnnxGateRunner {
   private async initInternal(): Promise<boolean> {
     try {
       const meta = this.loadMeta();
+      if (this.metaCorrupt) {
+        this.lastError = "init_failed";
+        return false;
+      }
       const modelPath = this.resolveModelPath(meta);
       const vocabPath = join(this.modelsDir, "vocab.txt");
-      if (!existsSync(modelPath) || !existsSync(vocabPath)) {
+      const [hasModel, hasVocab] = await Promise.all([
+        fileExists(modelPath),
+        fileExists(vocabPath),
+      ]);
+      if (!hasModel || !hasVocab) {
         this.lastError = "model_missing";
         return false;
       }
-      if (meta.sha256) {
-        const digest = createHash("sha256")
-          .update(readFileSync(modelPath))
-          .digest("hex");
-        if (digest !== meta.sha256.toLowerCase()) {
-          this.lastError = "model_sha256_mismatch";
-          return false;
-        }
+      const modelBytes = await readFile(modelPath);
+      const digest = createHash("sha256").update(modelBytes).digest("hex");
+      if (digest !== meta.sha256.toLowerCase()) {
+        this.lastError = "model_sha256_mismatch";
+        return false;
       }
-      this.tokenizer = WordPieceTokenizer.fromVocabText(
-        readFileSync(vocabPath, "utf8"),
-      );
+      const vocabText = await readFile(vocabPath, "utf8");
+      this.tokenizer = WordPieceTokenizer.fromVocabText(vocabText);
       const ort = await import("onnxruntime-node");
       this.ort = ort;
       this.session = await ort.InferenceSession.create(modelPath, {
@@ -148,8 +196,8 @@ export class OnnxGateRunner {
       });
       this.lastError = null;
       return true;
-    } catch (err) {
-      this.lastError = err instanceof Error ? err.message : String(err);
+    } catch {
+      this.lastError = "init_failed";
       return false;
     }
   }
@@ -194,8 +242,8 @@ export class OnnxGateRunner {
           ];
           out.push(logitsToScore(rowLogits, meta.labels));
         }
-      } catch (err) {
-        this.lastError = err instanceof Error ? err.message : String(err);
+      } catch {
+        this.lastError = "inference_failed";
         for (let i = 0; i < slice.length; i += 1) out.push(null);
       }
     }

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractPdfTextLayer,
   LocalDocumentExtractor,
+  MAX_PDF_TEXT_CHARS,
   normalizeMimeType,
   OcrQueueFullError,
   openPdfWithTimeout,
   sanitizeOcrWarning,
   Semaphore,
   sniffDocumentType,
+  validateImageBounds,
 } from "../src/document-ocr.js";
 
 function buildMinimalTextPdf(text: string): Buffer {
@@ -340,5 +343,172 @@ describe("LocalDocumentExtractor", () => {
     });
     await new Promise((r) => setTimeout(r, 10));
     expect(destroyed).toBe(true);
+  });
+
+  it("rejects oversized PNG/JPEG/WebP/BMP dimensions before invoking tesseract", async () => {
+    const makePng = (w: number, h: number): Buffer => {
+      const buf = Buffer.alloc(24);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+      buf.write("IHDR", 12, "ascii");
+      buf.writeUInt32BE(w, 16);
+      buf.writeUInt32BE(h, 20);
+      return buf;
+    };
+    const makeJpeg = (w: number, h: number): Buffer => {
+      const buf = Buffer.alloc(13);
+      buf[0] = 0xff;
+      buf[1] = 0xd8;
+      buf[2] = 0xff;
+      buf[3] = 0xc0; // SOF0
+      buf.writeUInt16BE(9, 4);
+      buf[6] = 8;
+      buf.writeUInt16BE(h, 7);
+      buf.writeUInt16BE(w, 9);
+      return buf;
+    };
+    const makeWebpVp8x = (w: number, h: number): Buffer => {
+      const buf = Buffer.alloc(30);
+      buf.write("RIFF", 0, "ascii");
+      buf.write("WEBP", 8, "ascii");
+      buf.write("VP8X", 12, "ascii");
+      buf.writeUIntLE(w - 1, 24, 3);
+      buf.writeUIntLE(h - 1, 27, 3);
+      return buf;
+    };
+    const makeBmp = (w: number, h: number): Buffer => {
+      const buf = Buffer.alloc(26);
+      buf.write("BM", 0, "ascii");
+      buf.writeUInt32LE(40, 14);
+      buf.writeInt32LE(w, 18);
+      buf.writeInt32LE(h, 22);
+      return buf;
+    };
+
+    expect(validateImageBounds(makePng(4000, 3000))).toEqual({
+      ok: true,
+      width: 4000,
+      height: 3000,
+    });
+    expect(validateImageBounds(makePng(10000, 10000))).toEqual({
+      ok: false,
+      warning: "image_dimensions_exceeded",
+    });
+    expect(validateImageBounds(makeJpeg(6000, 5000))).toEqual({
+      ok: false,
+      warning: "image_dimensions_exceeded",
+    });
+    expect(validateImageBounds(makeWebpVp8x(9000, 1000))).toEqual({
+      ok: false,
+      warning: "image_dimensions_exceeded",
+    });
+    expect(validateImageBounds(makeBmp(6000, -5000))).toEqual({
+      ok: false,
+      warning: "image_dimensions_exceeded",
+    });
+
+    let tesseractCalls = 0;
+    const extractor = new LocalDocumentExtractor(true, 1);
+    const inst = extractor as unknown as {
+      probeOcr: () => Promise<{ available: boolean; languages: string[] }>;
+      runTesseractFile: () => Promise<string>;
+    };
+    inst.probeOcr = async () => ({ available: true, languages: ["dan"] });
+    inst.runTesseractFile = async () => {
+      tesseractCalls += 1;
+      return "should not run";
+    };
+    const bombRes = await extractor.extractText(
+      makePng(10000, 10000),
+      "image/png",
+      "bomb.png",
+    );
+    expect(bombRes).toMatchObject({
+      method: "image_ocr",
+      ocrUsed: false,
+      pagesProcessed: 0,
+      warning: "image_dimensions_exceeded",
+    });
+    expect(tesseractCalls).toBe(0);
+  });
+
+  it("enforces TIFF page caps, rejects cyclic IFDs, and rejects BigTIFF", () => {
+    const buildTiff = (
+      pages: number,
+      width: number,
+      height: number,
+      cyclic = false,
+    ): Buffer => {
+      const ifdSize = 2 + 2 * 12 + 4;
+      const buf = Buffer.alloc(8 + pages * ifdSize);
+      buf[0] = 0x49;
+      buf[1] = 0x49;
+      buf.writeUInt16LE(42, 2);
+      buf.writeUInt32LE(8, 4);
+      for (let i = 0; i < pages; i += 1) {
+        const off = 8 + i * ifdSize;
+        buf.writeUInt16LE(2, off);
+        // Tag 256 (ImageWidth, LONG)
+        buf.writeUInt16LE(256, off + 2);
+        buf.writeUInt16LE(4, off + 4);
+        buf.writeUInt32LE(1, off + 6);
+        buf.writeUInt32LE(width, off + 10);
+        // Tag 257 (ImageLength, LONG)
+        buf.writeUInt16LE(257, off + 14);
+        buf.writeUInt16LE(4, off + 16);
+        buf.writeUInt32LE(1, off + 18);
+        buf.writeUInt32LE(height, off + 22);
+        const nextOff = cyclic ? 8 : i + 1 < pages ? off + ifdSize : 0;
+        buf.writeUInt32LE(nextOff, off + 26);
+      }
+      return buf;
+    };
+
+    expect(validateImageBounds(buildTiff(2, 1000, 1200))).toEqual({
+      ok: true,
+      width: 1000,
+      height: 1200,
+      pages: 2,
+    });
+    expect(validateImageBounds(buildTiff(5, 800, 800))).toEqual({
+      ok: false,
+      warning: "tiff_too_many_pages",
+    });
+    expect(validateImageBounds(buildTiff(1, 800, 800, true))).toEqual({
+      ok: false,
+      warning: "tiff_invalid_structure",
+    });
+    const bigTiff = Buffer.from([0x49, 0x49, 0x2b, 0x00, 0x08, 0x00, 0x00, 0x00]);
+    expect(validateImageBounds(bigTiff)).toEqual({
+      ok: false,
+      warning: "tiff_invalid_structure",
+    });
+  });
+
+  it("caps extracted PDF text layer length to MAX_PDF_TEXT_CHARS", async () => {
+    const line = "A".repeat(500);
+    const lines = Array.from({ length: 500 }, () => `(${line}) Tj\n0 -2 Td`);
+    const stream = `BT\n/F1 1 Tf\n10 7900 Td\n${lines.join("\n")}\nET`;
+    const objects = [
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 6120 7920] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+      "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
+      `5 0 obj\n<< /Length ${Buffer.byteLength(stream, "latin1")} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    ];
+    let out = "%PDF-1.4\n";
+    const offsets: number[] = [];
+    for (const obj of objects) {
+      offsets.push(Buffer.byteLength(out, "latin1"));
+      out += obj;
+    }
+    const xrefStart = Buffer.byteLength(out, "latin1");
+    out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (const off of offsets) {
+      out += `${String(off).padStart(10, "0")} 00000 n \n`;
+    }
+    out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+    const res = await extractPdfTextLayer(Buffer.from(out, "latin1"));
+    expect(res.pages).toBe(1);
+    expect(res.text.length).toBe(MAX_PDF_TEXT_CHARS);
   });
 });

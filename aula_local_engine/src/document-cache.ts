@@ -3,10 +3,13 @@ import type { DocumentTextResult } from "./document-ocr-helpers.js";
 
 export const DEFAULT_EXTRACTION_CACHE_MAX_ENTRIES = 64;
 export const DEFAULT_EXTRACTION_CACHE_MAX_TEXT_BYTES = 2 * 1024 * 1024; // 2 MB
+export const DEFAULT_EXTRACTION_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
 export interface ExtractionCacheOptions {
   maxEntries?: number;
   maxTextBytes?: number;
+  ttlMs?: number;
+  now?: () => number;
 }
 
 export interface ExtractionCacheStats {
@@ -19,6 +22,7 @@ export interface ExtractionCacheStats {
 interface CacheEntry {
   value: Omit<DocumentTextResult, "cacheHit">;
   bytes: number;
+  expiresAt: number;
 }
 
 export function buildExtractionCacheKey(
@@ -49,6 +53,8 @@ export function shouldCacheExtraction(result: DocumentTextResult): boolean {
 export class DocumentExtractionCache {
   readonly maxEntries: number;
   readonly maxTextBytes: number;
+  readonly ttlMs: number;
+  private readonly now: () => number;
   private readonly map = new Map<string, CacheEntry>();
   private totalBytes = 0;
 
@@ -63,6 +69,18 @@ export class DocumentExtractionCache {
         options.maxTextBytes ?? DEFAULT_EXTRACTION_CACHE_MAX_TEXT_BYTES,
       ),
     );
+    this.ttlMs = Math.floor(options.ttlMs ?? DEFAULT_EXTRACTION_CACHE_TTL_MS);
+    this.now = options.now ?? Date.now;
+  }
+
+  private pruneExpired(nowTs: number): void {
+    if (this.ttlMs <= 0) return;
+    for (const [key, entry] of this.map) {
+      if (nowTs >= entry.expiresAt) {
+        this.totalBytes -= entry.bytes;
+        this.map.delete(key);
+      }
+    }
   }
 
   get size(): number {
@@ -74,6 +92,7 @@ export class DocumentExtractionCache {
   }
 
   getStats(): ExtractionCacheStats {
+    this.pruneExpired(this.now());
     return {
       entries: this.map.size,
       maxEntries: this.maxEntries,
@@ -85,6 +104,11 @@ export class DocumentExtractionCache {
   get(key: string): DocumentTextResult | undefined {
     const existing = this.map.get(key);
     if (!existing) return undefined;
+    if (this.ttlMs > 0 && this.now() >= existing.expiresAt) {
+      this.totalBytes -= existing.bytes;
+      this.map.delete(key);
+      return undefined;
+    }
     // Refresh LRU order in insertion-ordered Map
     this.map.delete(key);
     this.map.set(key, existing);
@@ -97,6 +121,8 @@ export class DocumentExtractionCache {
   set(key: string, result: DocumentTextResult): boolean {
     if (!shouldCacheExtraction(result)) return false;
     if (this.maxEntries <= 0 || this.maxTextBytes <= 0) return false;
+    const nowTs = this.now();
+    this.pruneExpired(nowTs);
 
     const bytes = Buffer.byteLength(result.text, "utf8");
     if (bytes > this.maxTextBytes) {
@@ -137,7 +163,9 @@ export class DocumentExtractionCache {
       pagesProcessed: result.pagesProcessed,
       ...(result.warning !== undefined ? { warning: result.warning } : {}),
     };
-    this.map.set(key, { value: stored, bytes });
+    const expiresAt =
+      this.ttlMs > 0 ? nowTs + this.ttlMs : Number.POSITIVE_INFINITY;
+    this.map.set(key, { value: stored, bytes, expiresAt });
     this.totalBytes += bytes;
     return true;
   }

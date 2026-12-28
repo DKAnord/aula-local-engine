@@ -227,8 +227,8 @@ export async function runParseTextPipeline(
     onnxRunner,
     useOnnx,
   );
-  const srcMap: Record<string, string> = {};
-  const prodMap: Record<string, string> = {};
+  const srcMap: Record<string, string> = Object.create(null) as Record<string, string>;
+  const prodMap: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const a of res.actions) {
     srcMap[a.id] = opts.source ?? "prose";
     prodMap[a.id] = res.onnxApplied ? "heuristic+onnx" : "heuristic";

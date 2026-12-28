@@ -16,6 +16,8 @@ services:
       ENABLE_OCR: "true"
       OCR_MAX_CONCURRENCY: "1"
       LOG_LEVEL: "info"
+      # Optional: require Authorization: Bearer <token> on POST /v1/* when running across Docker hosts
+      # ENGINE_API_TOKEN: "change-me"
     # Only needed when Home Assistant runs with `network_mode: host` on this host:
     ports:
       - "127.0.0.1:8787:8787"

@@ -9,20 +9,29 @@ if [ -f "$OPTIONS_FILE" ]; then
   export LOG_LEVEL="$(jq -r 'if .log_level == null then "info" else .log_level end' "$OPTIONS_FILE")"
 fi
 
+rm -rf /tmp/aula-pdf-ocr-* /tmp/aula-img-ocr-* 2>/dev/null || true
+
 export MODELS_DIR="${MODELS_DIR:-/app/models}"
 if [ -z "${MODEL_FILE_PATH:-}" ]; then
-  if [ -f "/data/models/skole-gate-da-fp16.onnx" ]; then
-    export MODEL_FILE_PATH="/data/models/skole-gate-da-fp16.onnx"
-  elif [ -f "/data/models/skole-gate-v7-fp16.onnx" ]; then
-    export MODEL_FILE_PATH="/data/models/skole-gate-v7-fp16.onnx"
-  fi
+  for candidate in \
+    "/config/skole-gate-da-fp16.onnx" \
+    "/config/models/skole-gate-da-fp16.onnx" \
+    "/config/skole-gate-v7-fp16.onnx" \
+    "/config/models/skole-gate-v7-fp16.onnx" \
+    "/data/models/skole-gate-da-fp16.onnx" \
+    "/data/models/skole-gate-v7-fp16.onnx"; do
+    if [ -f "$candidate" ]; then
+      export MODEL_FILE_PATH="$candidate"
+      break
+    fi
+  done
 fi
 
 if [ "$(id -u)" -eq 0 ]; then
   if [ -d "/data/models" ]; then
     chmod a+rx /data/models 2>/dev/null || true
   fi
-  if [ -n "${MODEL_FILE_PATH:-}" ] && [ -f "$MODEL_FILE_PATH" ]; then
+  if [ -n "${MODEL_FILE_PATH:-}" ] && [[ "$MODEL_FILE_PATH" == /data/* ]] && [ -f "$MODEL_FILE_PATH" ]; then
     chmod a+r "$MODEL_FILE_PATH" 2>/dev/null || true
   fi
   exec setpriv --reuid=node --regid=node --clear-groups --no-new-privs node /app/dist/server.js

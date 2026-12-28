@@ -15,9 +15,11 @@ Lokal analyse-motor til **Aula Smart (HACS)** - ingen sky, ingen API-nøgler, in
 | Indstilling | Standard | Beskrivelse |
 | --- | --- | --- |
 | `enable_ocr` | `true` | Aktivér lokal dansk OCR (`tesseract-ocr-dan`) til billedbilag og scannede PDF-sedler. Slå fra på meget små Raspberry Pi'er hvis du kun bruger ugeplaner/tekst-PDF. |
-| `enable_onnx_gate` | `false` | Avanceret, valgfri lokal CPU ONNX-gate (`skole-gate-da`) oven på `skole-parser` til ekstra støjfiltrering og recall-rescue. Kræver at model-filen fra [`skole-gate-v7` release](https://github.com/taskero-dk/skole-parser/releases/tag/skole-gate-v7) er indbygget eller placeret i `/data/models/skole-gate-da-fp16.onnx` (eller `/data/models/skole-gate-v7-fp16.onnx`; `vocab.txt` og SHA-256-verifikation i `model_meta.json` læses automatisk fra `/app/models`). |
+| `enable_onnx_gate` | `false` | Avanceret, valgfri lokal CPU ONNX-gate (`skole-gate-da`) oven på `skole-parser` til ekstra støjfiltrering og recall-rescue. Kræver at model-filen fra [`skole-gate-v7` release](https://github.com/taskero-dk/skole-parser/releases/tag/skole-gate-v7) er placeret i `/addon_configs/<slug>/skole-gate-da-fp16.onnx` (mounted read-only som `/config/` i containeren; også understøttet i `/config/models/`, `/data/models/` eller indbygget via `SKOLE_GATE_MODEL_URL`; `vocab.txt` og SHA-256-verifikation i `model_meta.json` læses automatisk fra `/app/models`). |
 | `ocr_max_concurrency` | `1` | Maksimalt antal samtidige OCR-jobs (1 anbefales for lavt RAM-forbrug). |
 | `log_level` | `info` | `info` logger kun statistik og svartider (aldrig rå tekst eller persondata). |
+
+Ved standalone Docker-drift på et separat host kan du desuden sætte miljøvariablen `ENGINE_API_TOKEN` for at kræve `Authorization: Bearer <token>` på alle `POST /v1/*`-kald (`GET /health` forbliver uautentificeret til healthcheck).
 
 ## Endpoints (internt netværk)
 
