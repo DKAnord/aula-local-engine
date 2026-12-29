@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.6
 - **Upload-, validerings- & ONNX-rettelser (`AE-01`, `AE-02`, `AE-03`):** Lineær Base64-regex uden V8 stack overflow ved 10 MiB dokumentuploads, felt- og længdevalidering på `child.timetableLessons` (`date`, `subject`, `start`, `end`, `note`), samt `onnxApplied: false` når en hel inferens-batch returnerer `null`.
 - **Parser-sync:** Synket til `skole-parser` `v0.3.9` (`SP-01`..`SP-08`).
 
