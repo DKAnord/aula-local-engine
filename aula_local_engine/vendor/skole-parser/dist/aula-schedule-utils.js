@@ -190,7 +190,11 @@ export function consolidateTimetableLessons(rawItems) {
     for (const item of sorted) {
         const subjKey = item.subject.toLowerCase();
         const prev = lastBySubj.get(subjKey);
-        if (prev?.end && item.start && prev.end === item.start) {
+        // Distinct notes may mark only one of the two periods as cancelled.
+        if (prev?.end &&
+            item.start &&
+            prev.end === item.start &&
+            (prev.note ?? "").trim() === (item.note ?? "").trim()) {
             if (item.end && item.end > prev.end) {
                 prev.end = item.end;
             }

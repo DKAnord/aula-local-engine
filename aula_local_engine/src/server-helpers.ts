@@ -244,6 +244,21 @@ export function validateReconcileBody(body: Record<string, unknown>): string | n
     ) {
       return `child.timetableLessons must be an array (max ${MAX_LESSONS_PER_CHILD})`;
     }
+    for (const lesson of (c.timetableLessons as unknown[] | undefined) ?? []) {
+      if (!lesson || typeof lesson !== "object" || Array.isArray(lesson)) {
+        return "child.timetableLessons entries must be objects";
+      }
+      const l = lesson as Record<string, unknown>;
+      if (
+        !isValidIsoDate(l.date) ||
+        !isBoundedString(l.subject, MAX_TEXT_FIELD_CHARS) ||
+        !isOptionalNullableString(l.start, MAX_TEXT_FIELD_CHARS) ||
+        !isOptionalNullableString(l.end, MAX_TEXT_FIELD_CHARS) ||
+        !isOptionalNullableString(l.note, MAX_TEXT_FIELD_CHARS)
+      ) {
+        return "Invalid field types in child.timetableLessons";
+      }
+    }
   }
   const postsErr = validatePostItems(body.posts, "posts");
   if (postsErr) return postsErr;
@@ -351,9 +366,9 @@ export function decodeStrictBase64(raw: string): Buffer | null {
   if (
     !cleaned ||
     cleaned.length % 4 !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-      cleaned,
-    )
+    // Length already enforces full quanta. Avoid a repeated four-character
+    // group here: V8 can exhaust its stack on ordinary multi-MiB documents.
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)
   ) {
     return null;
   }

@@ -164,6 +164,17 @@ export async function extractWithOptionalOnnx(
     ...rescueInputs,
   ]);
 
+  // Failed inference batches return one null per input. In that case the
+  // result and provenance must match the heuristic-only path.
+  if (!allScores.some((score) => score != null)) {
+    return {
+      actions: heuristicActions,
+      onnxApplied: false,
+      suppressedCount: 0,
+      rescuedCount: 0,
+    };
+  }
+
   const heuristicGateScores: Array<OnnxGateScore | null> = new Array(
     heuristicActions.length,
   ).fill(null);

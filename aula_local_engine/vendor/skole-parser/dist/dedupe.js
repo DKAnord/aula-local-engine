@@ -41,6 +41,10 @@ export function mergePhotoEventAndRsvp(items) {
     const primary = items[primaryIdx];
     if (!rsvp || !primary)
         return items;
+    if (!datedCoversUndatedChild(primary.child, rsvp.child))
+        return items;
+    if (primary.date && rsvp.deadline && rsvp.deadline > primary.date)
+        return items;
     const mergedPhone = primary.rsvpPhone ?? rsvp.rsvpPhone;
     const merged = {
         ...primary,

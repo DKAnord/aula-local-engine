@@ -52,6 +52,16 @@ export function isPaymentCorrectionPair(existing, item) {
             existing.quote.toUpperCase().includes(item.mobilePayBox));
     if (!eCorr && !iCorr && !mentionsBox)
         return false;
+    // A class can collect multiple independent fees into the same box.
+    if (!eCorr &&
+        !iCorr &&
+        existing.deadline &&
+        item.deadline &&
+        existing.deadline !== item.deadline &&
+        !isQuestionReplyAction(existing) &&
+        !isQuestionReplyAction(item)) {
+        return false;
+    }
     if (mentionsBox)
         return true;
     const tA = paymentTopicSet(existing);
@@ -252,6 +262,10 @@ export function reconcileThreadActions(items, todayIso) {
             !PACKING_REMINDER_RE.test(`${item.title} ${item.quote}`)) {
             return item;
         }
+        if (!withoutCommentMeta.some((trip) => trip.type === "tur" &&
+            trip.date === excursionDate &&
+            datedCoversUndatedChild(trip.child, item.child)))
+            return item;
         const spuriousToday = Boolean(todayIso) &&
             item.date === todayIso &&
             !hasExplicitTodayAnchor(item.quote, todayIso);

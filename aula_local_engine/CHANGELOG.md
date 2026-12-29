@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- **Upload-, validerings- & ONNX-rettelser (`AE-01`, `AE-02`, `AE-03`):** Lineær Base64-regex uden V8 stack overflow ved 10 MiB dokumentuploads, felt- og længdevalidering på `child.timetableLessons` (`date`, `subject`, `start`, `end`, `note`), samt `onnxApplied: false` når en hel inferens-batch returnerer `null`.
+- **Parser-sync:** Synket til `skole-parser` `v0.3.9` (`SP-01`..`SP-08`).
+
 ## 0.1.5
 - **Indbygget `SkoleGateV7` ONNX-gate som standard:** GHCR-images (`amd64` og `aarch64`) indbygger nu den SHA-256-verificerede `skole-gate-v7-fp16.onnx`-model (`taskero-dk/skole-parser` `skole-gate-v7`) direkte ved byg, og `enable_onnx_gate` / `ENABLE_ONNX_GATE` er som standard `true` for fuld Layer 2-paritet med Taskero/`skole-parser` (valgfri override via `/addon_configs/<slug>/` eller `/data/models/`; sæt til `false` på meget små Raspberry Pi'er ved behov).
 
