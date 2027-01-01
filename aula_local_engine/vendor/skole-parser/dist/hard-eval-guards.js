@@ -26,6 +26,11 @@ const EXTRA_EXCURSION_RE = ubRegExp([
 const BARE_EMAIL_SUBJECT_RE = /^\s*Emne\s*:\s*[^\n]+$/i;
 const ECHO_PICKUP_BY_TIME_RE = /^\s*(?:alle\s+)?børn(?:ene)?\s+(?:skal|bedes)\s+hente[ts]\s+senest\s+kl\.?\s*\d{1,2}(?:[.:]\d{2})?\s*\.?\s*$/i;
 const UNDATED_RSVP_POSTER_TITLE_RE = ubRegExp(String.raw `^\s*(?:tilmelding|indskrivning)\s+(?:til|i|for)\s+(?:juleferie\w*|vinterferie\w*|påskeferie\w*|sommerferie\w*|efterårsferie\w*|feriepasning\w*|sfo(?:'?en)?|fritids\w*)(?:\s+\d\.?\s*[a-zæøå])?\s*$`, "i");
+const EXTERNAL_CLUB_FREE_TRIAL_RE = wordWrap([
+    "gratis\\s+prøvetræning",
+    "tilmelding\\s+sker\\s+direkte\\s+på\\s+(?:klubbens|foreningens)\\s+hjemmeside",
+]);
+const SCHOOL_PAYMENT_GUARD_RE = wordWrap("mobilepay|klassekasse|indbetal");
 /** Masks non-closure adjective uses of `lukket` (e.g. `en lukket plastbøtte`) before closure matching. */
 export function stripNonClosureLukket(text) {
     return text
@@ -48,12 +53,16 @@ export function hasExtraBirthdayCue(text) {
 export function hasExtraExcursionClassificationCue(text) {
     return EXTRA_EXCURSION_RE.test(text);
 }
-/** Filters bare email `Emne:` echoes, clock-only pickup echo lines, and undated RSVP poster headings. */
+/** Filters bare email `Emne:` echoes, clock-only pickup echo lines, external club free-trial flyers, and undated RSVP poster headings. */
 export function isExtraHardEvalNoise(trimmed, meta) {
     if (BARE_EMAIL_SUBJECT_RE.test(trimmed))
         return true;
     if (ECHO_PICKUP_BY_TIME_RE.test(trimmed))
         return true;
+    if (EXTERNAL_CLUB_FREE_TRIAL_RE.test(trimmed) &&
+        !SCHOOL_PAYMENT_GUARD_RE.test(trimmed)) {
+        return true;
+    }
     const isUndated = meta ? !meta.date && !meta.deadline : true;
     if (isUndated && UNDATED_RSVP_POSTER_TITLE_RE.test(trimmed))
         return true;

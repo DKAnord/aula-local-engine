@@ -26,6 +26,9 @@ function formatDanishDateRule(todayText, compact) {
 }
 export function buildTextExtractionPrompt(params) {
     const dateRule = formatDanishDateRule(params.today, false);
+    const hintBlock = params.groundingHint?.trim()
+        ? `${params.groundingHint.trim()}\n\n`
+        : "";
     return `Du er et præcist dansk udtræksværktøj til skoletasken.
 I dag er ${params.today} (${params.weekLabel}).
 Kilde: ${params.sourceLabel}
@@ -64,18 +67,21 @@ ${dateRule}
   - tur: udflugt eller besøg ud af huset
   - husk: alt andet der skal medbringes, afhentes eller huskes
 
-TEKST:
+${hintBlock}TEKST:
 ${params.chunkText}`;
 }
 export function buildCompactExtractionPrompt(params) {
     const dateRule = formatDanishDateRule(params.today, true);
+    const hintBlock = params.groundingHint?.trim()
+        ? `${params.groundingHint.trim()}\n\n`
+        : "";
     return `Udtræk KUN konkrete ting at huske, medbringe, tilmelde, betale eller ændre i skemaet.
 I dag: ${params.today} (${params.weekLabel}) · Kilde: ${params.sourceLabel}
 Regler: Ignorér rutinelektier (læs s. X), almindelige timer og tilbageblik. ${dateRule} Frist/senest/SU -> "deadline" (YYYY-MM-DD). Brug JSON null.
 Returnér KUN kompakt JSON på ÉN enkelt linje uden linjeskift eller mellemrum:
 {"items":[{"date_text":null,"date":"YYYY-MM-DD|null","deadline":"YYYY-MM-DD|null","type":"husk|tur|foedselsdag|betaling|svarfrist|aendring","title":"Kort dansk titel","time_place":null,"rsvp_or_pay":null,"quote":"Ordret citat"}]}
 
-TEKST:
+${hintBlock}TEKST:
 ${params.chunkText}`;
 }
 export function buildImageExtractionPrompt(params) {

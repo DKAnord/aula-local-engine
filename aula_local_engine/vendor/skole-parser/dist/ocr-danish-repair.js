@@ -103,7 +103,7 @@ const matchCase = (raw, target) => {
 };
 const asciiWordRule = (pattern, target) => [
     ubTerm(pattern),
-    (m, s = "") => `${matchCase(m, target)}${s}`,
+    (m, s = "") => `${matchCase(m, target)}${typeof s === "string" ? s : ""}`,
 ];
 const FOLD_AND_DROPPED_LETTER_RULES = [
     [
@@ -206,6 +206,18 @@ const FOLD_AND_DROPPED_LETTER_RULES = [
     asciiWordRule("modetid(en|er|erne)?", "mødetid"),
     asciiWordRule("skojt(\\w*)", "skøjt"),
     asciiWordRule("skejte(hal\\w*|bane\\w*|dag\\w*|tur\\w*|r)?", "skøjte"),
+    [
+        ubRegExp(String.raw `(${UB_START}(?:d\.?|den)\s*\d{1,2}\s*\/)[lI](?=\s|$|[.,!?:])`, "gi"),
+        "$11",
+    ],
+    asciiWordRule("svoemning(en)?", "svømning"),
+    asciiWordRule("idraet(ten|støj)?", "idræt"),
+    asciiWordRule("toej(et)?", "tøj"),
+    asciiWordRule("gummistoevler(ne)?", "gummistøvler"),
+    asciiWordRule("boernene", "børnene"),
+    asciiWordRule("foraeldre(ne)?", "forældre"),
+    asciiWordRule("moedes", "mødes"),
+    asciiWordRule("af1ever(e|er|es|ing)?", "aflever"),
     [
         ubRegExp(String.raw `(${UB_START}(?:invitation|inviterer|fødselsdag|fylder|gaveønske\w*)[^\n.!?]{0,40}\d{1,2}\s+)(ar)(s?${UB_END})`, "gi"),
         (_, pre, ar, tail) => `${pre}${ar === "AR" ? "ÅR" : "år"}${tail}`,
