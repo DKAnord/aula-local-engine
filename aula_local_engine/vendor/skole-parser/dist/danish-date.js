@@ -201,6 +201,19 @@ export function parseLatestUpcomingWeekday(text, anchorToday, anchorWeekStart, r
     return candidates[candidates.length - 1] ?? null;
 }
 export { groundDate, snapHallucinatedYear } from "./date-grounding.js";
+const ISO_WEEK_DEADLINE_RE = wordWrap("(?:i\\s+)?uge\\s*(\\d{1,2})");
+function resolveIsoWeekFriday(weekNum, todayIso) {
+    if (!Number.isInteger(weekNum) || weekNum < 1 || weekNum > 53)
+        return null;
+    const parts = parseIsoParts(todayIso);
+    if (!parts)
+        return null;
+    const year = parts.month >= 8 && weekNum <= 26 ? parts.year + 1 : parts.year;
+    const jan4 = new Date(Date.UTC(year, 0, 4));
+    const jan4Dow = (jan4.getUTCDay() + 6) % 7; // Mon=0..Sun=6
+    const week1Mon = addDaysIso(`${year}-01-04`, -jan4Dow);
+    return addDaysIso(week1Mon, (weekNum - 1) * 7 + 4);
+}
 export function extractDeadlineFromText(text, todayIso, weekStartIso, options) {
     const placeholder = "\uE000";
     const masked = text
@@ -224,11 +237,18 @@ export function extractDeadlineFromText(text, todayIso, weekStartIso, options) {
     for (const m of masked.matchAll(DEADLINE_TRIGGER_RE)) {
         const restored = m[0].replaceAll(placeholder, ".");
         const parsed = parseDanishDate(restored, todayIso, weekStartIso, parseOpts);
-        if (!parsed)
+        if (parsed) {
+            if (extractExplicitDates(restored, todayIso).length > 0)
+                return parsed;
+            firstFallback ??= parsed;
             continue;
-        if (extractExplicitDates(restored, todayIso).length > 0)
-            return parsed;
-        firstFallback ??= parsed;
+        }
+        const wk = ISO_WEEK_DEADLINE_RE.exec(restored);
+        if (wk?.[1]) {
+            const isoFri = resolveIsoWeekFriday(Number(wk[1]), todayIso);
+            if (isoFri)
+                firstFallback ??= isoFri;
+        }
     }
     return firstFallback;
 }

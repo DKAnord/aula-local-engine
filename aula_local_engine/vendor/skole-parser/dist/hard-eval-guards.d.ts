@@ -8,7 +8,7 @@ export declare function hasExtraExplicitRsvpFormCue(text: string): boolean;
 export declare function hasExtraBirthdayCue(text: string): boolean;
 /** True when text matches general V2/group excursion cues not covered by base action cues. */
 export declare function hasExtraExcursionClassificationCue(text: string): boolean;
-/** Filters bare email `Emne:` echoes, clock-only pickup echo lines, and undated RSVP poster headings. */
+/** Filters bare email `Emne:` echoes, clock-only pickup echo lines, external club free-trial flyers, and undated RSVP poster headings. */
 export declare function isExtraHardEvalNoise(trimmed: string, meta?: {
     date?: string | null;
     deadline?: string | null;
